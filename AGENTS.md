@@ -363,7 +363,7 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   a aula para e não toca (`BloqueioDaPausa`) até acabar ou ser pulada; o fim da pausa espera a
   pessoa começar o próximo foco.
 - `routes/revisao.ts`: a **lista de revisão** do menu principal (`PainelRevisao`, em
-  `components/Revisao.tsx`, abaixo do painel de estudo): o que foi concluído ontem, na semana passada
+  `components/Revisao.tsx`, no fim do menu, depois das categorias): o que foi concluído ontem, na semana passada
   (segunda a domingo) e no mês passado, agrupado por curso e módulo, com uma caixinha por aula e por
   módulo. A revisão é fora do app (só lembrar), então o item não leva à aula. As listas não são
   guardadas: saem de `progress.completed_at` (no dia local) a cada `GET /api/revisao`, e o período que

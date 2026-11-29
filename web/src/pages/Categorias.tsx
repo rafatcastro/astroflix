@@ -172,7 +172,6 @@ export default function Categorias() {
       <>
       <ContinuarDeOnde cursos={cursos ?? []} cats={cats ?? []} />
       <PainelEstudo />
-      <PainelRevisao />
 
       {isLoading && <p className="text-sm text-neutral-500">Carregando…</p>}
 
@@ -224,6 +223,9 @@ export default function Categorias() {
         </div>
       )}
 
+      <div className="mt-10">
+        <PainelRevisao />
+      </div>
       </>
       )}
 
