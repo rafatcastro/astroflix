@@ -10,6 +10,7 @@ import { CampoBusca } from '../components/CampoBusca';
 import { ResultadosDaBusca } from '../components/BuscaGeral';
 import { ContinuarDeOnde } from '../components/ContinuarDeOnde';
 import { EstudoDeHoje, PainelEstudo } from '../components/Pomodoro';
+import { PainelRevisao } from '../components/Revisao';
 import { Plus, Settings as SettingsIcon } from '../components/icons';
 import { getPref, setPref } from '../lib/prefs';
 
@@ -171,6 +172,7 @@ export default function Categorias() {
       <>
       <ContinuarDeOnde cursos={cursos ?? []} cats={cats ?? []} />
       <PainelEstudo />
+      <PainelRevisao />
 
       {isLoading && <p className="text-sm text-neutral-500">Carregando…</p>}
 

@@ -33,6 +33,7 @@ import { flashcardsRoutes } from './routes/flashcards';
 import { configSupabase, criarClienteSupabase, type ClienteSupabase } from './nuvem/cliente';
 import { criarServicosConta } from './nuvem/conta';
 import { estudoRoutes } from './routes/estudo';
+import { revisaoRoutes } from './routes/revisao';
 import { buscaRoutes } from './routes/busca';
 import { criarSincronizador, type Sincronizador } from './nuvem/sincronizar';
 import { contaRoutes } from './routes/conta';
@@ -190,6 +191,7 @@ export function buildApp(
   app.register(extensaoRoutes, { db, config });
   app.register(mapaRoutes, { db, config, drive });
   app.register(buscaRoutes, { db });
+  app.register(revisaoRoutes, { db });
   // [ROUTES]
 
   let varrer: NodeJS.Timeout | undefined;

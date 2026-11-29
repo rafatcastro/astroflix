@@ -39,7 +39,7 @@ export interface Sincronizador {
 const LOTE = 500;
 const PAGINA = 1000;
 // Ordem importa: aula e progresso apontam para o curso (chave estrangeira lá).
-const ORDEM = ['colecao', 'curso', 'aula', 'progresso', 'documento', 'flashcard', 'pomodoro', 'tempo_aula'] as const;
+const ORDEM = ['colecao', 'curso', 'aula', 'progresso', 'documento', 'flashcard', 'pomodoro', 'tempo_aula', 'revisao'] as const;
 type Item = (typeof ORDEM)[number];
 
 const TABELA_NUVEM: Record<Item, { tabela: string; conflito: string }> = {
@@ -51,13 +51,14 @@ const TABELA_NUVEM: Record<Item, { tabela: string; conflito: string }> = {
   documento: { tabela: 'documentos', conflito: 'id' },
   pomodoro: { tabela: 'pomodoros', conflito: 'id' },
   tempo_aula: { tabela: 'tempo_aula', conflito: 'id' },
+  revisao: { tabela: 'revisoes', conflito: 'id' },
 };
 // Documentos antes dos flashcards: o card de um PDF aponta para ele.
-const DESCIDA = ['colecoes', 'cursos', 'aulas', 'progresso', 'pastas_por_maquina', 'documentos', 'documentos_por_maquina', 'flashcards', 'pomodoros', 'tempo_aula'] as const;
+const DESCIDA = ['colecoes', 'cursos', 'aulas', 'progresso', 'pastas_por_maquina', 'documentos', 'documentos_por_maquina', 'flashcards', 'pomodoros', 'tempo_aula', 'revisoes'] as const;
 // Os PDFs chegaram depois da conta: um projeto em que o schema.sql novo ainda não
 // foi aplicado não tem essas tabelas (404). Nesse caso elas esperam na fila, sem
 // derrubar a sincronização dos cursos.
-const TABELAS_NOVAS = new Set(['documentos', 'documentos_por_maquina', 'pomodoros', 'tempo_aula']);
+const TABELAS_NOVAS = new Set(['documentos', 'documentos_por_maquina', 'pomodoros', 'tempo_aula', 'revisoes']);
 const tabelaAusente = (tabela: string, e: unknown) => TABELAS_NOVAS.has(tabela) && e instanceof FalhaNuvem && e.status === 404;
 
 const tipoDaFalha = (e: unknown): EstadoNuvem['erro'] => (e instanceof FalhaNuvem ? e.tipo : 'sem-conexao');
@@ -219,6 +220,12 @@ export function criarSincronizador(deps: {
       case 'tempo_aula': {
         const t = db.prepare('SELECT * FROM tempo_aula WHERE id=?').get(chave) as any;
         return t ? { linha: { id: t.id, dia: t.dia, curso_id: t.course_id, colecao_id: t.collection_id, segundos: t.segundos } } : null;
+      }
+      case 'revisao': {
+        const r = db.prepare('SELECT * FROM revisoes WHERE id=?').get(chave) as any;
+        return r
+          ? { linha: { id: r.id, curso_id: r.course_id, rel_path: r.rel_path, periodo: r.periodo, revisada: !!r.revisada, alterado_em: r.alterado_em } }
+          : null;
       }
     }
   }
@@ -498,6 +505,17 @@ export function criarSincronizador(deps: {
         ).run(r.id, String(r.dia).slice(0, 10), r.curso_id ?? null, col, r.segundos ?? 0);
         return;
       }
+      case 'revisoes': {
+        if (!db.prepare('SELECT 1 FROM courses WHERE id=?').get(r.curso_id)) return;
+        // Marcar e desmarcar valem a escolha mais recente, nos dois sentidos (a mesma regra de mesclar_revisao na nuvem).
+        const local = db.prepare('SELECT alterado_em FROM revisoes WHERE id=?').get(r.id) as { alterado_em: string } | undefined;
+        if (local && Date.parse(local.alterado_em) > Date.parse(String(r.alterado_em))) return;
+        db.prepare(
+          `INSERT INTO revisoes (id, periodo, course_id, rel_path, revisada, alterado_em) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET revisada=excluded.revisada, alterado_em=excluded.alterado_em`,
+        ).run(r.id, r.periodo, r.curso_id, r.rel_path, bool(r.revisada) ? 1 : 0, new Date(String(r.alterado_em)).toISOString());
+        return;
+      }
     }
   }
 
@@ -572,6 +590,7 @@ export function criarSincronizador(deps: {
           db.prepare('DELETE FROM flashcards').run();
           db.prepare('DELETE FROM pomodoros').run();
           db.prepare('DELETE FROM tempo_aula').run();
+          db.prepare('DELETE FROM revisoes').run();
           db.prepare('DELETE FROM documentos').run();
           db.prepare('DELETE FROM courses').run();
           db.prepare('DELETE FROM collections').run();
@@ -591,6 +610,7 @@ export function criarSincronizador(deps: {
             INSERT OR IGNORE INTO nuvem_fila (tabela, chave) SELECT 'documento', id FROM documentos;
             INSERT OR IGNORE INTO nuvem_fila (tabela, chave) SELECT 'pomodoro', id FROM pomodoros;
             INSERT OR IGNORE INTO nuvem_fila (tabela, chave) SELECT 'tempo_aula', id FROM tempo_aula;
+            INSERT OR IGNORE INTO nuvem_fila (tabela, chave) SELECT 'revisao', id FROM revisoes;
           `);
         });
       }

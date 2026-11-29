@@ -93,7 +93,7 @@ export function transaction(db: Db, fn: () => void): void {
 // Runner de migrações guardado por PRAGMA user_version. Para evoluir o schema,
 // acrescente um bloco `if (version < N)` novo — nunca edite o SCHEMA_V1 no lugar,
 // senão os bancos já existentes ficam para trás.
-const ULTIMA_VERSAO = 17;
+const ULTIMA_VERSAO = 18;
 
 // `ate` existe para os testes montarem um banco parado numa versão antiga de
 // verdade; o app sempre migra até a última.
@@ -572,6 +572,34 @@ export function migrate(db: Db, ate: number = ULTIMA_VERSAO): void {
         db.prepare("INSERT INTO settings (key, value) VALUES ('mapa.parciais', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify(parciais));
       }
       pragma(db, 'user_version = 17');
+    });
+  }
+  if (version < 18 && ate >= 18) {
+    // A lista de revisão (routes/revisao.ts): as listas são montadas a cada pedido a
+    // partir das aulas concluídas; aqui fica só o que a pessoa marcou como revisado.
+    // A aula entra por curso + rel_path, não pelo id: o id da aula é de cada máquina,
+    // e a marcação tem de valer nas outras. Desmarcar grava `revisada = 0` em vez de
+    // apagar, para a sincronização levar o "desfeito" (vale o `alterado_em` mais novo).
+    transaction(db, () => {
+      db.exec(`
+        CREATE TABLE revisoes (
+          id TEXT PRIMARY KEY,
+          periodo TEXT NOT NULL,
+          course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+          rel_path TEXT NOT NULL,
+          revisada INTEGER NOT NULL DEFAULT 1,
+          alterado_em TEXT NOT NULL
+        );
+        CREATE INDEX idx_revisoes_periodo ON revisoes(periodo);
+        CREATE TRIGGER nuvem_revisoes_ins AFTER INSERT ON revisoes
+          WHEN NOT EXISTS (SELECT 1 FROM nuvem_estado WHERE chave = 'aplicando')
+          BEGIN INSERT OR IGNORE INTO nuvem_fila (tabela, chave) VALUES ('revisao', NEW.id); END;
+        CREATE TRIGGER nuvem_revisoes_upd AFTER UPDATE ON revisoes
+          WHEN NOT EXISTS (SELECT 1 FROM nuvem_estado WHERE chave = 'aplicando')
+          BEGIN DELETE FROM nuvem_fila WHERE tabela = 'revisao' AND chave = NEW.id;
+                INSERT INTO nuvem_fila (tabela, chave) VALUES ('revisao', NEW.id); END;
+      `);
+      pragma(db, 'user_version = 18');
     });
   }
 }

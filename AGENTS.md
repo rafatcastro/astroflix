@@ -362,6 +362,14 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   interface (`web/src/lib/pomodoro.tsx`, estado com a hora do fim da fase no localStorage): na pausa,
   a aula para e não toca (`BloqueioDaPausa`) até acabar ou ser pulada; o fim da pausa espera a
   pessoa começar o próximo foco.
+- `routes/revisao.ts`: a **lista de revisão** do menu principal (`PainelRevisao`, em
+  `components/Revisao.tsx`, abaixo do painel de estudo): o que foi concluído ontem, na semana passada
+  (segunda a domingo) e no mês passado, agrupado por curso e módulo, com uma caixinha por aula e por
+  módulo. A revisão é fora do app (só lembrar), então o item não leva à aula. As listas não são
+  guardadas: saem de `progress.completed_at` (no dia local) a cada `GET /api/revisao`, e o período que
+  passou some sozinho (a lista pulada não acumula). Só a marcação fica, em `revisoes` (v18), presa a
+  curso + `rel_path` (o id da aula é de cada máquina); desmarcar grava `revisada=0` para a nuvem levar
+  o desfeito, e vale o `alterado_em` mais novo (`mesclar_revisao` no `schema.sql`).
 - `media/`: `ffmpeg.ts` detecta ffmpeg/ffprobe e `thumbs.ts` gera as capas. As rotas de capa só
   respondem com o que está no disco (`capaNoDisco`) e, se falta, pedem à `fila-capas.ts` e devolvem
   404 na hora (esperar a rede prendia as conexões da janela). A fila é LIFO (o que está na tela
@@ -451,6 +459,7 @@ re-apontar preserva o histórico.
   baixado (`reorganizarBaixados`, em duas passadas, com os downloads do curso pausados), inclusive o `.part` do que parou no meio: o caminho antigo é tirado com `parciaisAntes` antes de gravar o mapeamento novo. Sobe para a
   conta em `aulas.mapeada`/`aulas.descricao_rel` (rodar o `schema.sql` de novo); sem as colunas, a
   aula sobe sem elas e o mapeamento fica só nesta máquina.
+- `revisoes` (v18): as marcações da lista de revisão (período `dia:`/`semana:`/`mes:`, curso, `rel_path`), CASCADE com o curso, sincronizadas.
 - `cache_aulas` e `capas_estado` (v14) são só desta máquina, sem gatilho da nuvem: o cache
   automático das aulas remotas e o estado das capas que falharam.
 - As aulas são apagadas em cascata.

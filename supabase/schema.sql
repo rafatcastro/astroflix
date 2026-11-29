@@ -207,12 +207,40 @@ drop trigger if exists mesclar on public.tempo_aula;
 create trigger mesclar before update on public.tempo_aula
   for each row execute function public.mesclar_tempo_aula();
 
+-- Lista de revisão (v18): só o que a pessoa marcou; as listas saem das aulas
+-- concluídas. A aula é curso + rel_path (o id da aula é de cada máquina).
+-- Desmarcar sobe `revisada = false`: vale a escolha mais recente, nos dois sentidos.
+create table if not exists public.revisoes (
+  id text primary key,
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  curso_id text not null references public.cursos on delete cascade,
+  rel_path text not null,
+  periodo text not null,
+  revisada boolean not null default true,
+  alterado_em timestamptz not null,
+  atualizado_em timestamptz not null default now()
+);
+
+create or replace function public.mesclar_revisao() returns trigger
+language plpgsql as $$
+begin
+  if new.alterado_em < old.alterado_em then
+    new.revisada := old.revisada;
+    new.alterado_em := old.alterado_em;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists mesclar on public.revisoes;
+create trigger mesclar before update on public.revisoes
+  for each row execute function public.mesclar_revisao();
+
 do $$
 declare
   t text;
 begin
   foreach t in array array['colecoes', 'cursos', 'aulas', 'progresso', 'flashcards', 'pastas_por_maquina', 'documentos', 'documentos_por_maquina',
-                           'pomodoros', 'tempo_aula'] loop
+                           'pomodoros', 'tempo_aula', 'revisoes'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "so o dono" on public.%I', t);
     execute format(
