@@ -469,6 +469,17 @@ export interface ListaRevisao {
   cursos: Array<{ id: string; titulo: string; modulos: Array<{ nome: string | null; aulas: AulaRevisao[] }> }>;
 }
 
+// Configurações → Obsidian (server/src/obsidian): a lista de revisão no plugin Tasks, em ida e volta.
+export interface EstadoObsidian {
+  config: { ativo: boolean; cofre: string | null; nota: string };
+  temCli: boolean;
+  aberto: boolean;
+  ultima: string | null;
+  erro: 'sem-cli' | 'fechado' | 'falhou' | null;
+  mensagem: string | null;
+  cofres?: Array<{ nome: string; caminho: string }>;
+}
+
 export interface AulaAchada {
   id: string; titulo: string; modulo: string | null;
   cursoId: string; curso: string; categoriaId: string | null;
@@ -479,6 +490,10 @@ export const api = {
   buscarAulas: (q: string) => jsonFetch<{ aulas: AulaAchada[]; total: number }>(`/api/busca/aulas?q=${encodeURIComponent(q)}`),
   estudoResumo: () => jsonFetch<ResumoEstudo>('/api/estudo/resumo'),
   revisao: () => jsonFetch<{ listas: ListaRevisao[] }>('/api/revisao'),
+  obsidian: () => jsonFetch<EstadoObsidian>('/api/obsidian'),
+  configurarObsidian: (b: { ativo?: boolean; cofre?: string | null; nota?: string }) =>
+    jsonFetch<EstadoObsidian>('/api/obsidian', { method: 'PUT', body: JSON.stringify(b) }),
+  sincronizarObsidian: () => jsonFetch<EstadoObsidian>('/api/obsidian/sincronizar', { method: 'POST' }),
   marcarRevisao: (b: { periodo: string; aulas: string[]; revisada: boolean }) =>
     jsonFetch<void>('/api/revisao', { method: 'PUT', body: JSON.stringify(b) }),
   registrarPomodoro: (b: { categoriaId: string | null; inicio: string; fim: string; minutos: number }) =>

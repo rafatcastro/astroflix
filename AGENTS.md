@@ -370,6 +370,16 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   passou some sozinho (a lista pulada não acumula). Só a marcação fica, em `revisoes` (v18), presa a
   curso + `rel_path` (o id da aula é de cada máquina); desmarcar grava `revisada=0` para a nuvem levar
   o desfeito, e vale o `alterado_em` mais novo (`mesclar_revisao` no `schema.sql`).
+- `obsidian/`: a lista de revisão no **Obsidian**, em ida e volta, pela **CLI oficial** (`obsidian`, ligada em
+  Obsidian → Configurações → Geral; `cli.ts` a procura também fora do PATH) e o plugin **Tasks**. Opcional e
+  desligado até a pessoa ligar (Configurações → Obsidian, `routes/obsidian.ts`, `obsidian.config` em `settings`:
+  cofre e nota, padrão `Revisões.md`). Cada módulo de cada lista vira `- [ ] Revisar Curso — Módulo (n aulas)
+  📅 <data> 🆔 rv…`: ontem vence hoje, a semana passada no domingo desta, o mês passado no fim deste. O `🆔` é
+  como a tarefa é reconhecida. A cada minuto e 1,5 s depois de marcar no app (`aoMarcar`), **só com o Obsidian
+  aberto** (a CLI abriria o app), `sincronizar.ts` lê as tarefas da nota e compara com o último estado combinado
+  (`obsidian.tarefas`): mudou lá, marca as aulas do módulo aqui (`marcarAulas`); mudou aqui, `task ref=… done|todo`.
+  O que nunca foi mandado vai ao fim da nota sob o título do período (`append heading=` se o título já foi);
+  tarefa que a pessoa apagou não volta. A CLI responde erro com código 0 ("Error: …"), conferido em `cli.ts`.
 - `media/`: `ffmpeg.ts` detecta ffmpeg/ffprobe e `thumbs.ts` gera as capas. As rotas de capa só
   respondem com o que está no disco (`capaNoDisco`) e, se falta, pedem à `fila-capas.ts` e devolvem
   404 na hora (esperar a rede prendia as conexões da janela). A fila é LIFO (o que está na tela

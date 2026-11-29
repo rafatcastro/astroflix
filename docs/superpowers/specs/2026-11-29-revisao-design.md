@@ -60,3 +60,24 @@ só lembrar do conteúdo): o item é um lembrete, sem abrir a aula nem os flashc
 ## Fora do escopo
 
 - Revisão espaçada por aula, notificações e lembretes do sistema, revisão de PDFs e de flashcards.
+
+## Obsidian (ida e volta)
+
+A pessoa revisa pelo plugin **Tasks** do Obsidian: o app cria as tarefas pela **CLI oficial**
+(`obsidian`, ligada em Obsidian → Configurações → Geral) e o que é marcado de um lado aparece
+marcado do outro (escolha dela: ida e volta, não só ida).
+
+- **Liga nas Configurações** (seção Obsidian, desligada por padrão: o app só escreve no cofre de quem pediu),
+  com o cofre (de `obsidian vaults verbose`) e a nota (padrão `Revisões.md`).
+- **Uma tarefa por módulo** em cada lista (curso sem módulo = uma tarefa pelo curso), com data final:
+  ontem vence **hoje**, a semana passada no **domingo desta semana**, o mês passado no **último dia deste mês**.
+  `- [ ] Revisar Curso — Módulo (3 aulas) 📅 2026-12-06 🆔 rv…`; o `🆔` (campo id do Tasks) é como o app
+  reconhece a tarefa.
+- **A cada minuto, e logo depois de marcar no app**, só com o Obsidian aberto (a CLI abriria o app):
+  lê as tarefas da nota (`tasks path=… format=json`); para cada módulo, compara com o último estado combinado
+  (`settings`): mudou no Obsidian → marca/desmarca as aulas do módulo no app; mudou no app → `task ref=…
+  done|todo`. Tarefa nunca mandada → vai ao fim da nota, sob um título do período. Tarefa que a pessoa
+  apagou da nota não volta.
+- Módulo meio revisado no app conta como não revisado no Obsidian.
+- Escolhas minhas: as datas acima, a tarefa por módulo, o título de cada período na nota, e sincronizar
+  só com o Obsidian aberto.

@@ -191,6 +191,110 @@ function SecaoAnki() {
   );
 }
 
+function SecaoObsidian() {
+  const qc = useQueryClient();
+  const { data, refetch, isFetching } = useQuery({ queryKey: ['obsidian'], queryFn: api.obsidian, refetchOnWindowFocus: true });
+  const [nota, setNota] = useState<string | null>(null);
+  const [falha, setFalha] = useState<string | null>(null);
+  const salvar = async (b: Parameters<typeof api.configurarObsidian>[0]) => {
+    setFalha(null);
+    try {
+      const e = await api.configurarObsidian(b);
+      qc.setQueryData(['obsidian'], (d: typeof data) => ({ ...d, ...e }));
+      void qc.invalidateQueries({ queryKey: ['revisao'] });
+    } catch (e) {
+      setFalha(e instanceof Error && e.message === 'nota-invalida' ? 'A nota precisa ser um caminho dentro do cofre terminando em .md.' : 'Não deu para salvar. Tente de novo.');
+    }
+  };
+  const cfg = data?.config;
+  const estado = !data
+    ? 'Verificando…'
+    : !data.temCli
+      ? 'CLI do Obsidian não encontrada'
+      : !cfg?.ativo
+        ? 'Desligado'
+        : data.erro === 'fechado' || !data.aberto
+          ? 'O Obsidian está fechado: sincroniza quando ele abrir'
+          : data.erro === 'falhou'
+            ? `Falhou: ${data.mensagem ?? 'erro da CLI'}`
+            : data.ultima
+              ? `Sincronizado às ${new Date(data.ultima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+              : 'Ligado';
+  const ok = !!cfg?.ativo && data?.aberto && !data.erro && !!data.ultima;
+  const botao = 'min-h-[44px] shrink-0 rounded px-3 text-neutral-400 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40';
+  return (
+    <section className="mb-8">
+      <h2 className="mb-1 text-sm font-semibold text-neutral-300">Obsidian</h2>
+      <p className="mb-3 text-sm text-neutral-400">
+        A lista de revisão vira tarefas do plugin Tasks, uma por módulo, com data final: ontem vence hoje, a semana passada no
+        domingo e o mês passado no fim do mês. Marcar de um lado marca do outro.
+      </p>
+      <div className="space-y-2 rounded-lg bg-neutral-900 px-3 py-2 text-sm">
+        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3">
+          <span className="text-neutral-200">Mandar a revisão para o Obsidian</span>
+          <input
+            type="checkbox"
+            checked={!!cfg?.ativo}
+            disabled={!data?.temCli}
+            onChange={(e) => void salvar({ ativo: e.target.checked, cofre: cfg?.cofre ?? data?.cofres?.[0]?.nome ?? null })}
+            className="h-4 w-4 accent-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          />
+        </label>
+        {cfg?.ativo && (
+          <>
+            {!!data?.cofres?.length && (
+              <label className="flex min-h-[44px] items-center justify-between gap-3">
+                <span className="text-neutral-300">Cofre</span>
+                <select
+                  value={cfg.cofre ?? ''}
+                  onChange={(e) => void salvar({ cofre: e.target.value || null })}
+                  className="min-h-[36px] rounded bg-neutral-800 px-2 text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  {data.cofres.map((c) => (
+                    <option key={c.nome} value={c.nome} title={c.caminho}>
+                      {c.nome}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="flex min-h-[44px] items-center justify-between gap-3">
+              <span className="text-neutral-300">Nota</span>
+              <input
+                value={nota ?? cfg.nota}
+                onChange={(e) => setNota(e.target.value)}
+                onBlur={() => nota !== null && nota !== cfg.nota && void salvar({ nota }).then(() => setNota(null))}
+                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                className="min-h-[36px] w-64 rounded bg-neutral-800 px-2 text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              />
+            </label>
+          </>
+        )}
+        <div className="flex items-center justify-between gap-3 border-t border-neutral-800 pt-2">
+          <span className={ok ? 'text-green-400' : 'text-neutral-300'}>{estado}</span>
+          {cfg?.ativo && (
+            <button
+              type="button"
+              disabled={isFetching}
+              onClick={() => void api.sincronizarObsidian().then(() => refetch(), () => setFalha('Não deu para sincronizar.'))}
+              className={botao}
+            >
+              Sincronizar agora
+            </button>
+          )}
+        </div>
+        {falha && <p className="pb-1 text-red-400">{falha}</p>}
+      </div>
+      {data && !data.temCli && (
+        <p className="mt-2 text-sm text-neutral-400">
+          No Obsidian, ligue a CLI em <strong className="text-neutral-300">Configurações → Geral → Interface de linha de comando</strong>, instale
+          o plugin <strong className="text-neutral-300">Tasks</strong> e volte aqui.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function SecaoDrive({ onNotice }: { onNotice: (m: string) => void }) {
   const qc = useQueryClient();
   const { data: status } = useQuery({ queryKey: ['driveStatus'], queryFn: api.driveStatus });
@@ -744,6 +848,7 @@ export default function Settings() {
       <SecaoArmazenamento onNotice={setNotice} />
       <SecaoDrive onNotice={setNotice} />
       <SecaoAnki />
+      <SecaoObsidian />
       <SecaoTelegram onNotice={setNotice} />
       <SecaoExtensao onNotice={setNotice} />
 

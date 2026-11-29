@@ -34,6 +34,9 @@ import { configSupabase, criarClienteSupabase, type ClienteSupabase } from './nu
 import { criarServicosConta } from './nuvem/conta';
 import { estudoRoutes } from './routes/estudo';
 import { revisaoRoutes } from './routes/revisao';
+import { obsidianRoutes } from './routes/obsidian';
+import { criarCli } from './obsidian/cli';
+import { criarServicoObsidian } from './obsidian/sincronizar';
 import { buscaRoutes } from './routes/busca';
 import { criarSincronizador, type Sincronizador } from './nuvem/sincronizar';
 import { contaRoutes } from './routes/conta';
@@ -191,7 +194,14 @@ export function buildApp(
   app.register(extensaoRoutes, { db, config });
   app.register(mapaRoutes, { db, config, drive });
   app.register(buscaRoutes, { db });
-  app.register(revisaoRoutes, { db });
+  // A lista de revisão no Obsidian (opcional, desligada até a pessoa ligar).
+  const cliObsidian = criarCli();
+  const obsidian = criarServicoObsidian(db, cliObsidian);
+  app.register(revisaoRoutes, { db, aoMarcar: () => obsidian.agendar() });
+  app.register(obsidianRoutes, { db, cli: cliObsidian, servico: obsidian });
+  app.addHook('onClose', async () => obsidian.parar());
+  // Só o app de verdade sincroniza sozinho a cada minuto.
+  if (opts?.retomarDownloads) app.addHook('onReady', async () => obsidian.iniciar());
   // [ROUTES]
 
   let varrer: NodeJS.Timeout | undefined;
