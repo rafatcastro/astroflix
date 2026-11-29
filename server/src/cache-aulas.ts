@@ -4,11 +4,12 @@ import type { Db } from './db';
 import type { AppConfig } from './config';
 import { destinoDe, registrarBaixado, type ItemBaixavel } from './armazenamento';
 
-// O cache automático das aulas do Drive e do Telegram: abrir uma aula traz ela e
-// as próximas para cá, e elas abrem sem esperar a rede. É do app, não da pessoa:
-// fica em DATA_DIR/cache com o id da aula no nome e tem limite. Quando passa
-// dele, o app apaga sozinho, primeiro as concluídas e depois as usadas há mais
-// tempo. É a exceção declarada ao "nada é apagado sozinho", que continua valendo
+// O cache automático das aulas do Drive e do Telegram: só a aula aberta que não
+// toca na janela (.ts, .mkv…, ou o .mp4 que falhou no player) vem para cá, para
+// ser convertida; a que toca vem direto da origem, sem ocupar disco. É do app, não
+// da pessoa: fica em DATA_DIR/cache com o id da aula no nome. Sai quando a aula é
+// concluída (a aberta, só quando outra abre) ou depois de 24 h sem uso, e o
+// limite de tamanho continua como teto. É a exceção declarada ao "nada é apagado sozinho", que continua valendo
 // para o "Baixar" (armazenamento.ts): o que a pessoa mandou baixar é dela.
 //
 // Antes, a janela automática gravava direto na pasta de armazenamento, como se a
@@ -92,7 +93,7 @@ function apagarLinha(db: Db, lessonId: string, arquivo: string, convertido = fal
 
 /**
  * Apaga até caber no limite: as concluídas primeiro (a pessoa já viu), depois as
- * usadas há mais tempo. As protegidas (a aula aberta e as próximas) nunca saem,
+ * usadas há mais tempo. As protegidas (a aula aberta) nunca saem,
  * mesmo que o cache fique acima do limite. Devolve os bytes liberados.
  */
 export function liberarCache(db: Db, protegidas: Set<string>): number {
@@ -113,6 +114,42 @@ export function liberarCache(db: Db, protegidas: Set<string>): number {
     liberados += Number(l.bytes);
   }
   return liberados;
+}
+
+const INATIVO_MS = 24 * 60 * 60 * 1000;
+
+/** Tira uma aula do cache (arquivo e linha); a que não estava lá não muda nada. */
+export function apagarDoCache(db: Db, lessonId: string): void {
+  const r = db.prepare('SELECT arquivo, convertido FROM cache_aulas WHERE lesson_id=?').get(lessonId) as
+    | { arquivo: string; convertido: number }
+    | undefined;
+  if (r) apagarLinha(db, lessonId, r.arquivo, !!r.convertido);
+}
+
+/**
+ * O cache só guarda o que precisa estar no disco para tocar: a aula concluída
+ * já foi vista, e a que ficou 24 h sem abrir volta a ser baixada (e convertida)
+ * se a pessoa voltar a ela. As protegidas (a aberta) nunca saem por aqui.
+ */
+export function varrerCacheInativo(db: Db, protegidas: Set<string>, agora = Date.now()): void {
+  const linhas = db
+    .prepare(
+      `SELECT c.lesson_id, c.arquivo, c.convertido FROM cache_aulas c LEFT JOIN progress p ON p.lesson_id = c.lesson_id
+       WHERE c.usado_em < ? OR COALESCE(p.completed, 0) = 1`,
+    )
+    .all(agora - INATIVO_MS) as Array<{ lesson_id: string; arquivo: string; convertido: number }>;
+  for (const l of linhas) if (!protegidas.has(l.lesson_id)) apagarLinha(db, l.lesson_id, l.arquivo, !!l.convertido);
+}
+
+/**
+ * Do tempo em que toda aula aberta (e as 2 seguintes) ia para o cache: o que
+ * não foi convertido e toca na janela vem da origem agora, e só ocupava disco.
+ */
+export function descartarNaoConvertidos(db: Db): void {
+  const linhas = db
+    .prepare('SELECT c.lesson_id, c.arquivo FROM cache_aulas c JOIN lessons l ON l.id = c.lesson_id WHERE c.convertido=0 AND l.playable=1')
+    .all() as Array<{ lesson_id: string; arquivo: string }>;
+  for (const l of linhas) apagarLinha(db, l.lesson_id, l.arquivo);
 }
 
 /**

@@ -384,7 +384,7 @@ function SecaoExtensao({ onNotice }: { onNotice: (m: string) => void }) {
 // Onde ficam as aulas e os materiais baixados do Drive e do Telegram, quanto
 // ocupam e o que fazer com eles. O que foi baixado o app nunca apaga sozinho: é
 // aqui (ou no menu do curso) que a pessoa libera espaço. O cache automático, à
-// parte, tem limite e se limpa sozinho.
+// parte, só guarda as aulas que precisam de conversão e se limpa sozinho.
 const LIMITES_DO_CACHE = [2, 5, 10, 20, 50, 100];
 function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
   const qc = useQueryClient();
@@ -536,7 +536,7 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
             </div>
           </div>
           <p className="mt-1 text-xs text-neutral-500">
-            Guarda a aula aberta e as próximas para abrirem sem esperar. Quando passa do limite, o app apaga as mais antigas sozinho.
+            Guarda só as aulas que precisam ser convertidas para tocar; as outras vêm direto da origem. Saem quando você conclui a aula ou depois de 24 h sem abrir.
           </p>
         </div>
       )}

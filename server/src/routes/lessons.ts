@@ -4,6 +4,7 @@ import type { ServicosDrive } from '../drive/servicos';
 import type { AppConfig } from '../config';
 import path from 'node:path';
 import { apagarBaixado } from '../armazenamento';
+import { limiteDoCache } from '../cache-aulas';
 import { cleanTitle } from '../scan/derive';
 
 export async function lessonsRoutes(app: FastifyInstance, opts: { db: Db; config: AppConfig; drive?: ServicosDrive }): Promise<void> {
@@ -19,7 +20,7 @@ export async function lessonsRoutes(app: FastifyInstance, opts: { db: Db; config
       WHERE l.id = ?
     `).get(id) as any;
     if (!r) { reply.code(404); return { error: 'not_found' }; }
-    // Abrir a aula baixa ela e as próximas, antes de qualquer outro download (ver baixar.ts).
+    // Abrir a aula que não toca na janela a baixa para o cache, antes de qualquer outro download (ver baixar.ts).
     if (r.course_source === 'drive' || r.course_source === 'telegram') drive?.baixador.pedirAula(id);
 
     const prev = db.prepare('SELECT id FROM lessons WHERE course_id=? AND order_index<? ORDER BY order_index DESC LIMIT 1').get(r.course_id, r.order_index) as any;
@@ -65,6 +66,22 @@ export async function lessonsRoutes(app: FastifyInstance, opts: { db: Db; config
     return reply.code(202).send();
   });
 
+  // O <video> falhou numa aula que o flag (pela extensão) dizia tocável: um .mp4
+  // em HEVC, ou MPEG-TS renomeado. Da origem ela nunca vai tocar, então vai para o
+  // cache e é convertida; a interface espera e começa a tocar quando chegar.
+  app.post('/api/lessons/:id/preparar', async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    if (!aulaRemota(id)) return reply.code(404).send({ error: 'not_found' });
+    if (!drive) return reply.code(503).send({ error: 'sem-conexao' });
+    // Não cabe no cache (ou não há onde gravar): marcada "não toca", ficaria
+    // esperando para sempre, e nem reabrir a deixaria tentar a origem de novo.
+    const tamanho = Number((db.prepare('SELECT size_bytes FROM lessons WHERE id=?').get(id) as { size_bytes: number }).size_bytes ?? 0);
+    if (!config.downloadsDir || tamanho > limiteDoCache(db)) return reply.code(409).send({ error: 'nao-cabe' });
+    db.prepare('UPDATE lessons SET playable=0 WHERE id=?').run(id);
+    drive.baixador.pedirAula(id);
+    return reply.code(204).send();
+  });
+
   app.delete('/api/lessons/:id/baixado', async (req, reply) => {
     const a = aulaRemota((req.params as { id: string }).id);
     if (!a) return reply.code(404).send({ error: 'not_found' });
@@ -106,6 +123,8 @@ export async function lessonsRoutes(app: FastifyInstance, opts: { db: Db; config
         auto_completed = 0,
         updated_at = excluded.updated_at
     `).run({ id, completed: b.completed ? 1 : 0, completedAt: b.completed ? now : null, now });
+    // Vista: a cópia convertida no cache não serve mais (a aberta sai quando outra abrir).
+    if (b.completed && (aula.source === 'drive' || aula.source === 'telegram')) drive?.baixador.aulaConcluida(id);
     reply.code(204);
   });
 }

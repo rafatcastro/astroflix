@@ -19,7 +19,7 @@ import {
   type ItemBaixavel,
 } from '../armazenamento';
 import { FalhaDrive } from './tipos';
-import { arquivoEmCache, caminhoNoCache, liberarCache, limiteDoCache, promoverDoCache, registrarEmCache } from '../cache-aulas';
+import { apagarDoCache, arquivoEmCache, caminhoNoCache, liberarCache, limiteDoCache, promoverDoCache, registrarEmCache, varrerCacheInativo } from '../cache-aulas';
 import { FalhaTelegram } from '../telegram/tipos';
 
 // Os downloads das aulas e materiais do Drive e do Telegram, numa fila só.
@@ -30,12 +30,12 @@ import { FalhaTelegram } from '../telegram/tipos';
 //
 // Dois tipos de pedido, na mesma fila para nunca baixarem o mesmo arquivo ao
 // mesmo tempo (antes eram duas filas, e isso acontecia):
-// - a janela: abrir uma aula traz ela e as JANELA seguintes para o CACHE
-//   automático (cache-aulas.ts), que tem limite e se limpa sozinho. É o que passa
-//   na frente: abrir a aula 30 no meio do curso inteiro interrompe o arquivo
-//   atual (o `.part` fica), baixa a 30 e as próximas, e volta de onde parou.
-//   Antes a janela gravava na pasta de armazenamento, e o disco enchia de aulas
-//   que a pessoa nunca pediu para guardar;
+// - a janela: abrir uma aula num formato que a janela não toca (.ts, .mkv…, ou
+//   um .mp4 que falhou no player, `/preparar`) traz só ela para o CACHE
+//   automático (cache-aulas.ts), onde é convertida. A aula que toca vem da
+//   origem e não ocupa disco: antes a aberta e as 2 seguintes eram sempre
+//   gravadas, e o dono preferiu esperar a rede a gastar o disco. É o que passa
+//   na frente: interrompe o arquivo atual (o `.part` fica) e volta de onde parou;
 // - o "Baixar" (a aula, o curso inteiro com aulas e materiais), para a pasta de
 //   armazenamento, permanente: um curso por vez, com progresso, retomada ao abrir
 //   o app e novas tentativas sozinho. A aula que já está no cache é movida de lá,
@@ -43,8 +43,6 @@ import { FalhaTelegram } from '../telegram/tipos';
 // O que o "Baixar" trouxe nunca é apagado aqui; só o cache se limpa sozinho.
 
 const CHAVE_HEVC = 'player.hevc';
-/** Aulas seguintes à aberta que já vão sendo baixadas. */
-export const JANELA = 2;
 
 /** O que o player desta máquina toca, informado pela interface ao abrir. */
 export function capacidadesSalvas(db: Db): Capacidades {
@@ -130,8 +128,12 @@ export interface EstadoDownload {
 }
 
 export interface Baixador {
-  /** A pessoa abriu esta aula: baixa ela e as próximas JANELA não concluídas, antes de tudo. */
+  /** A pessoa abriu esta aula: se ela precisa de conversão (playable=0), baixa para o cache antes de tudo. */
   pedirAula(lessonId: string): void;
+  /** A aula foi concluída: sai do cache já, ou, se é a aberta, quando outra abrir. */
+  aulaConcluida(lessonId: string): void;
+  /** Tira do cache as concluídas e as sem uso há 24 h (fora a aberta). */
+  varrerInativos(): void;
   janela(courseId: string): EstadoJanela;
   /** "Baixar" no botão direito da aula: entra no fim da janela, sem interromper nada. */
   baixarAula(lessonId: string): void;
@@ -576,16 +578,16 @@ export function criarBaixador(deps: {
         .get(lessonId) as { course_id: string; order_index: number } | undefined;
       if (!aula || !config.downloadsDir) return;
       ultimaPedida = lessonId;
-      // A aberta e as próximas ainda não concluídas: a concluída a pessoa já viu, e
-      // baixá-la só ocuparia disco.
+      // A concluída que era a aberta deixou de ser: agora pode sair do cache.
+      baixador.varrerInativos();
+      // Só a aberta, e só se não toca na janela: a que toca vem da origem. Mesmo
+      // concluída (a pessoa voltou para rever), senão a conversão não existiria.
       const linhas = db
         .prepare(
-          `SELECT l.id, l.rel_path, l.remote_id, l.size_bytes FROM lessons l LEFT JOIN progress p ON p.lesson_id = l.id
-           WHERE l.course_id=? AND l.missing=0 AND l.remote_id IS NOT NULL AND l.order_index >= ?
-             AND (l.id = ? OR COALESCE(p.completed, 0) = 0)
-           ORDER BY l.order_index LIMIT ?`,
+          `SELECT l.id, l.rel_path, l.remote_id, l.size_bytes FROM lessons l
+           WHERE l.id=? AND l.playable=0 AND l.missing=0 AND l.remote_id IS NOT NULL`,
         )
-        .all(aula.course_id, aula.order_index, lessonId, JANELA + 1) as Linha[];
+        .all(lessonId) as Linha[];
       // Para o cache; a já baixada ("Baixar") ou já no cache não vai de novo.
       janela = linhas
         .map((l) => itemDe('aula', aula.course_id, l, 'cache'))
@@ -593,7 +595,12 @@ export function criarBaixador(deps: {
       avulsas = avulsas.filter((a) => !arquivoBaixado(db, config, 'aula', a.id));
       janela.push(...avulsas.filter((a) => !janela.some((it) => it.id === a.id)));
       for (const [id, e] of janelas) if (id !== aula.course_id) e.ativo = false;
-      if (!janela.length) return;
+      if (!janela.length) {
+        // A aberta toca da origem: a conversão da anterior ninguém espera mais, e
+        // ela disputaria a banda com esta (o `.part` sai na próxima abertura).
+        if (atual?.item.destino === 'cache') atual.ac.abort(PARAR);
+        return;
+      }
       janelas.set(aula.course_id, { ativo: true, erro: null });
       // O que está sendo gravado não é o que a pessoa abriu: interrompe (o `.part`
       // fica) e volta a ele depois.
@@ -601,6 +608,15 @@ export function criarBaixador(deps: {
       iniciar();
     },
     janela: (courseId) => janelas.get(courseId) ?? { ativo: false, erro: null },
+    aulaConcluida(lessonId) {
+      // A aberta fica até outra abrir: a autoconclusão chega a 90% e, sem o
+      // .mp4 convertido, o resto da aula iria à origem, que não toca.
+      if (protegidas().has(lessonId)) return;
+      apagarDoCache(db, lessonId);
+    },
+    varrerInativos() {
+      varrerCacheInativo(db, protegidas());
+    },
     baixarAula(lessonId) {
       const l = db
         .prepare(

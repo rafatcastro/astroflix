@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, useCallback, type ReactNode, type SyntheticEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { abrirFora } from '../lib/desktop';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -542,7 +542,9 @@ export default function Lesson() {
   // Sem arquivo local: nem remux, nem frame como capa, e o erro do vídeo se explica pela origem.
   const ehRemoto = ehDrive || ehTelegram;
   const ehFoto = !!lesson && ['jpg', 'jpeg', 'png', 'webp'].includes(lesson.container);
-  const onVideoError = useCallback(() => {
+  const onVideoError = useCallback((e?: SyntheticEvent<HTMLVideoElement | HTMLImageElement>) => {
+    // 3 (decode) e 4 (formato): o arquivo chegou e o player não lê. Rede caída é 2.
+    const codigo = e?.currentTarget instanceof HTMLVideoElement ? e.currentTarget.error?.code : undefined;
     if (!ehRemoto) {
       if (!verdict) void verifyPlayback();
       return;
@@ -550,9 +552,11 @@ export default function Lesson() {
     // No Drive o <video> só vê "falhou"; o motivo real (autorização, cota, rede) vem no JSON do
     // stream. Se não vier JSON, o arquivo chegou e o problema é o formato: segue o fluxo normal.
     void (async () => {
+      let chegou = false;
       try {
         const r = await fetch(`/api/lessons/${id}/stream`, { headers: { Range: 'bytes=0-0' } });
-        if (!(r.headers.get('content-type') ?? '').includes('application/json')) throw new Error('sem-json');
+        chegou = r.ok && !(r.headers.get('content-type') ?? '').includes('application/json');
+        if (chegou) throw new Error('sem-json');
         const j = (await r.json()) as { error?: string; esperaSeg?: number };
         if (j.error) {
           const texto = ehTelegram ? mensagemErroTelegram(j.error, j.esperaSeg) : mensagemErroDrive(j.error);
@@ -562,9 +566,20 @@ export default function Lesson() {
       } catch {
         // cai no veredito de formato abaixo
       }
+      // É formato: da origem esta aula não toca. Só a que não toca vai para o
+      // cache ao abrir, e esta o flag dizia tocável (HEVC, TS com cara de .mp4).
+      // Só com o vídeo chegando e o player dizendo que não lê: uma queda de rede
+      // marcaria a aula como "não toca" e a baixaria inteira à toa. Foto nunca.
+      if (chegou && !ehFoto && (codigo === 3 || codigo === 4)) {
+        try {
+          await api.prepararAula(id);
+        } catch {
+          // maior que o cache, ou sem conexão: o veredito abaixo explica
+        }
+      }
       if (!verdict) void verifyPlayback();
     })();
-  }, [ehRemoto, ehTelegram, id, verdict, verifyPlayback]);
+  }, [ehRemoto, ehTelegram, ehFoto, id, verdict, verifyPlayback]);
 
   const reautorizar = async () => {
     setReautorizando(true);

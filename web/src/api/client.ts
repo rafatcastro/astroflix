@@ -533,6 +533,8 @@ export const api = {
       body: JSON.stringify({ pasta }),
     }),
   desconectarPasta: (id: string) => jsonFetch<void>(`/api/courses/${id}/pasta`, { method: 'DELETE' }),
+  /** O vídeo remoto falhou no player: vai para o cache e é convertido. */
+  prepararAula: (id: string) => jsonFetch<void>(`/api/lessons/${id}/preparar`, { method: 'POST' }),
   excluirDownloadAula: (id: string) => jsonFetch<void>(`/api/lessons/${id}/baixado`, { method: 'DELETE' }),
   removerBaixados: (id: string) => jsonFetch<void>(`/api/courses/${id}/baixados`, { method: 'DELETE' }),
   baixarCategoria: (cat: string) => jsonFetch<{ cursos: number }>(`/api/collections/${cat}/baixar`, { method: 'POST' }),

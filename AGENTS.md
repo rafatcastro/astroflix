@@ -173,12 +173,17 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   local. Colar o link cria o curso assim que a raiz responde; a listagem continua em segundo plano
   (`importacaoDrive`). **Downloads** (`drive/baixar.ts`, Drive e Telegram, uma fila só), dois
   pedidos com destinos diferentes. **Abrir uma aula** (`GET /api/lessons/:id` →
-  `baixador.pedirAula`) traz ela e as `JANELA` (2) seguintes não concluídas para o **cache
-  automático** (`cache-aulas.ts`, `DATA_DIR/cache/<lessonId>.<ext>`, tabela `cache_aulas` v14, só
-  local) e passa na frente (interrompe o arquivo atual, o `.part` fica). O cache tem limite
-  (padrão 10 GB, de 2 a 100 GB, Configurações → Armazenamento) e é a **única coisa que o app apaga
-  sozinho**: passou do limite, saem as concluídas e depois as usadas há mais tempo; a aula aberta e
-  a janela nunca. Aula maior que o limite não entra e toca pela rede. Excluir o curso apaga o cache
+  `baixador.pedirAula`) **só baixa quando ela não toca na janela** (`lessons.playable=0`: `.ts`,
+  `.mkv`…, ou o `.mp4` em HEVC que falhou no player e pediu `POST /api/lessons/:id/preparar`): só ela
+  vai para o **cache automático** (`cache-aulas.ts`, `DATA_DIR/cache/<lessonId>.<ext>`, tabela
+  `cache_aulas` v14, só local), é convertida lá e passa na frente (interrompe o arquivo atual, o
+  `.part` fica). A aula que toca vem direto da origem, sem ocupar disco (antes a aberta e as 2
+  seguintes iam sempre para o cache). O cache é a **única coisa que o app apaga sozinho**: a aula
+  sai ao ser concluída (`aulaConcluida`; a aberta só quando outra abre, senão o fim dela iria à
+  origem, que não toca) e depois de 24 h sem uso (`varrerCacheInativo`, ao abrir e a cada hora); ao
+  abrir, `descartarNaoConvertidos` tira o que não foi convertido e toca. O limite (padrão 10 GB, de 2
+  a 100 GB, Configurações → Armazenamento) continua como teto: passou, saem as concluídas e depois as
+  usadas há mais tempo; a aula aberta nunca. Aula maior que o limite não entra e toca pela rede. Excluir o curso apaga o cache
   dele; `varrerCache` tira o que ficou sem dono ao abrir. **"Baixar"** (botão direito da aula, menu ⋯
   do curso, do cartão e da categoria) grava na **pasta de armazenamento** (`armazenamento.ts`;
   padrão `DATA_DIR/downloads`, configurável) com o nome real, `<raiz>/<curso>/<rel_path>`,

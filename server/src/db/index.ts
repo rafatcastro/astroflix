@@ -455,7 +455,7 @@ export function migrate(db: Db, ate: number = ULTIMA_VERSAO): void {
   // v14: o cache automático das aulas remotas e o estado das capas. As duas são
   // só desta máquina, sem gatilho da nuvem: o arquivo do cache e a capa moram
   // neste disco, e outra máquina monta os seus.
-  // - cache_aulas: a aula aberta e as próximas, baixadas para abrir sem esperar.
+  // - cache_aulas: a aula aberta que precisa de conversão para tocar (hoje; antes, também as próximas).
   //   Diferente de `baixados` (o "Baixar", que é da pessoa e nunca sai sozinho),
   //   o cache tem limite e o app apaga o mais antigo (cache-aulas.ts).
   // - capas_estado: a capa que falhou e quando tentar de novo. Sem isso, cada tela

@@ -66,7 +66,7 @@ export async function streamRoutes(
       if (!baixada.convertido && fs.existsSync(copia)) return servirArquivo(req, reply, copia, 'video/mp4');
       return servirArquivo(req, reply, baixada.arquivo, baixada.convertido ? 'video/mp4' : (CONTENT_TYPES[row.container] ?? 'application/octet-stream'));
     }
-    // No cache automático (a aula aberta e as próximas): toca do disco também.
+    // No cache automático (a aula que precisou de conversão): toca do disco também.
     const emCache = remota ? arquivoEmCache(db, id) : null;
     if (emCache) {
       tocarCache(db, id);
