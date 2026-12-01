@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { caminhoDaCategoria } from './CabecalhoCategoria';
@@ -50,15 +50,30 @@ export interface CursoDoMenu {
  * como dropdown): o cartão é overflow-hidden e um dropdown seria cortado; a
  * folha também funciona melhor no touch.
  */
+/** Onde o dropdown abre: alinhado à direita do ⋯, embaixo ou, sem espaço, em cima. */
+function posicaoDoMenu(r: DOMRect | null): React.CSSProperties {
+  if (!r) return { right: 16, top: 16, maxHeight: 'calc(100dvh - 32px)' };
+  const largura = 256;
+  const left = Math.max(8, Math.min(r.right - largura, window.innerWidth - largura - 8));
+  const abaixo = window.innerHeight - r.bottom - 12;
+  const acima = r.top - 12;
+  return abaixo >= 320 || abaixo >= acima
+    ? { left, top: r.bottom + 4, maxHeight: abaixo }
+    : { left, bottom: window.innerHeight - r.top + 4, maxHeight: acima };
+}
+
 export default function CourseMenu({
   course,
   onNotice,
   noCartao,
+  pedirBaixar,
 }: {
   course: CursoDoMenu;
   onNotice: (text: string) => void;
   /** No cartão o botão fica por cima da capa; arquivar e excluir não saem da tela. */
   noCartao?: boolean;
+  /** Muda a cada clique no botão de download da página do curso: abre a confirmação do "Baixar". */
+  pedirBaixar?: number;
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -74,11 +89,19 @@ export default function CourseMenu({
   const [summary, setSummary] = useState<RepointSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState(course.title);
+  const [ancora, setAncora] = useState<DOMRect | null>(null);
   const [newColName, setNewColName] = useState('');
 
   const remoto = course.source !== 'local';
   const temBaixadas = (course.baixadas ?? 0) > 0;
   const baixando = !!downloads?.itens.some((e) => e.courseId === course.id && e.ativo);
+  // O botão de download da página do curso usa as mesmas confirmações do menu.
+  useEffect(() => {
+    if (!pedirBaixar) return;
+    if (course.source !== 'local') setFlow('confirmBaixar');
+    else if (course.deLink) setFlow('confirmBaixarPlaylist');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedirBaixar]);
   // No cartão, a mensagem diz de qual curso se trata; na página, isso é óbvio.
   const doCurso = (texto: string) => (noCartao ? `"${course.title}": ${texto}` : texto);
 
@@ -335,7 +358,8 @@ export default function CourseMenu({
     }
   };
 
-  const item = 'block w-full rounded-lg px-3 py-2.5 text-left text-sm hover:bg-neutral-800 disabled:text-neutral-500 disabled:hover:bg-transparent';
+  const item =
+    'block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-neutral-800 focus-visible:bg-neutral-800 focus-visible:outline-none disabled:text-neutral-500 disabled:hover:bg-transparent';
   // No cartão o clique não pode chegar ao link da capa.
   const parar = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -350,6 +374,7 @@ export default function CourseMenu({
         onClick={(e) => {
           parar(e);
           setTitle(course.title);
+          setAncora(e.currentTarget.getBoundingClientRect());
           setFlow('menu');
         }}
         className={
@@ -362,29 +387,39 @@ export default function CourseMenu({
       </button>
 
       {flow === 'menu' && (
-        <div className="fixed inset-0 z-40 grid place-items-center bg-black/60 p-4" onClick={(e) => { parar(e); close(); }}>
-          <div className="max-h-[85dvh] w-full max-w-xs overflow-y-auto rounded-xl bg-neutral-900 p-2" onClick={parar}>
-            <div className="truncate px-3 pb-2 pt-2 text-sm font-medium text-neutral-200">{course.title}</div>
+        // Um dropdown preso ao ⋯ (abre para cima quando falta espaço embaixo), não um modal.
+        <div
+          className="fixed inset-0 z-40"
+          onClick={(e) => { parar(e); close(); }}
+          onContextMenu={(e) => { parar(e); close(); }}
+        >
+          <div
+            role="menu"
+            className="fixed w-64 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-900 p-1.5 shadow-lg shadow-black/50"
+            style={posicaoDoMenu(ancora)}
+            onClick={parar}
+            onKeyDown={(e) => e.key === 'Escape' && close()}
+          >
             {/* Curso do Drive/Telegram: a capa é automática e não há pasta de origem para re-apontar. */}
             {!remoto && course.primeiraAulaId && (
               <button type="button" className={item} onClick={() => { close(); navigate(`/lesson/${course.primeiraAulaId}`); }}>
                 Editar capa
               </button>
             )}
-            {!remoto && <button type="button" className={item} onClick={() => void escolherRepoint()}>Re-apontar pasta…</button>}
+            {!remoto && <button type="button" className={item} onClick={() => void escolherRepoint()}>Re-apontar pasta</button>}
             {remoto && (
               <button type="button" className={item} disabled={baixando} onClick={() => setFlow('confirmBaixar')}>
-                {baixando ? 'Baixando…' : 'Baixar…'}
+                {baixando ? 'Baixando' : 'Baixar'}
               </button>
             )}
             {course.deLink && (
               <button type="button" className={item} onClick={() => setFlow('confirmBaixarPlaylist')}>
-                Baixar para downloads…
+                Baixar para downloads
               </button>
             )}
             {course.deLink && outrasPlaylists.length > 0 && (
               <button type="button" className={item} onClick={() => setFlow('moverParaPlaylist')}>
-                Mover para dentro de outra playlist…
+                Mover para dentro de outra playlist
               </button>
             )}
             {course.deLink && course.playlistNosDownloads && (
@@ -406,38 +441,32 @@ export default function CourseMenu({
               </button>
             )}
             {remoto && temBaixadas && !course.pastaConectada && (
-              <button type="button" className={item} onClick={() => setFlow('confirmRemoverBaixados')}>Remover download…</button>
+              <button type="button" className={item} onClick={() => setFlow('confirmRemoverBaixados')}>Remover download</button>
             )}
             {remoto && (
               <button type="button" className={item} onClick={() => void escolherConectar()}>
-                {course.pastaConectada ? 'Trocar pasta conectada…' : 'Conectar a uma pasta…'}
+                {course.pastaConectada ? 'Trocar pasta conectada' : 'Conectar a uma pasta'}
               </button>
             )}
             {course.pastaConectada && (
-              <button type="button" className={item} onClick={() => setFlow('confirmDesconectar')}>Desconectar pasta…</button>
+              <button type="button" className={item} onClick={() => setFlow('confirmDesconectar')}>Desconectar pasta</button>
             )}
             <button type="button" className={item} onClick={doRescan}>
               {course.source === 'telegram' ? 'Re-escanear (vídeos e fotos)' : 'Re-escanear'}
             </button>
             {/* Módulos, ordem, nomes e descrições das aulas (MapearCurso, na página do curso).
-                Só no Telegram: o canal não tem pastas; o local e o Drive seguem as deles. */}
+                Só no Telegram: o canal não tem pastas; o local e o Drive seguem as deles. O
+                "por texto" (o Claude Code monta a partir do índice) fica dentro da tela. */}
             {course.source === 'telegram' && (
               <button type="button" className={item} onClick={() => { close(); navigate(`/course/${course.id}?mapear=1`); }}>
-                Organizar módulos e aulas…
+                Organizar
               </button>
             )}
-            {/* O Claude Code da pessoa monta os módulos a partir de um texto (o menu do
-                canal, a ementa); a proposta abre na mesma tela, para conferir e salvar. */}
-            {course.source === 'telegram' && (
-              <button type="button" className={item} onClick={() => { close(); navigate(`/course/${course.id}?mapear=texto`); }}>
-                Organizar por texto…
-              </button>
-            )}
-            <button type="button" className={item} onClick={() => setFlow('rename')}>Renomear…</button>
-            <button type="button" className={item} onClick={() => { setNewColName(''); setFlow('collection'); }}>Mover para categoria…</button>
-            <button type="button" className={item} onClick={() => setFlow('confirmReset')}>Zerar progresso…</button>
-            <button type="button" className={item} onClick={() => setFlow('confirmArchive')}>Arquivar…</button>
-            <button type="button" className={`${item} text-red-400`} onClick={() => setFlow('confirmDelete')}>Excluir…</button>
+            <button type="button" className={item} onClick={() => setFlow('rename')}>Renomear</button>
+            <button type="button" className={item} onClick={() => { setNewColName(''); setFlow('collection'); }}>Mover para categoria</button>
+            <button type="button" className={item} onClick={() => setFlow('confirmReset')}>Zerar progresso</button>
+            <button type="button" className={item} onClick={() => setFlow('confirmArchive')}>Arquivar</button>
+            <button type="button" className={`${item} text-red-400`} onClick={() => setFlow('confirmDelete')}>Excluir</button>
           </div>
         </div>
       )}

@@ -1,7 +1,9 @@
 import { useCallback, useDeferredValue, useRef, useState, useEffect, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCourse, useSetComplete } from '../api/hooks';
+import { useCourse, useDownloads, useSetComplete } from '../api/hooks';
+import { FaGoogleDrive, FaTelegram } from 'react-icons/fa6';
+import { CircleCheck, Download as IconeDownload, Folder, LoaderCircle, Puzzle } from 'lucide-react';
 import { formatBytes, formatDuration, percent } from '../lib/format';
 import { getPref, setPref } from '../lib/prefs';
 import { api, materialUrl } from '../api/client';
@@ -67,6 +69,9 @@ export default function Course() {
   const [alvoSub, setAlvoSub] = useState<string | null | undefined>(undefined);
   // Botão direito numa aula do Drive/Telegram: Baixar, ou Excluir download se já está na pasta.
   const [menuAula, setMenuAula] = useState<{ l: LessonDTO; x: number; y: number } | null>(null);
+  // O botão de download ao lado de Lista/Grade abre a mesma confirmação do menu ⋯.
+  const [pedirBaixar, setPedirBaixar] = useState(0);
+  const { data: downloads } = useDownloads();
 
   // O mapeamento (MapearCurso): 'auto' quando abre sozinho no curso recém-importado,
   // 'manual' pelo menu ⋯ (que chega aqui com ?mapear=1, inclusive do cartão).
@@ -233,8 +238,7 @@ export default function Course() {
           <span className="truncate">{titulo}</span>
           {l.baixada === true && <IconeOffline />}
         </span>
-        <span className="shrink-0 text-xs text-neutral-500">{formatDuration(l.durationSec)}</span>
-        <span className="w-auto shrink-0 text-right text-xs sm:w-28">
+        <span className="shrink-0 text-right text-xs">
           {l.missing ? (
             <span className="text-amber-300" title="arquivo não encontrado">
               <span className="sm:hidden">⚠</span>
@@ -252,6 +256,8 @@ export default function Course() {
             </span>
           ) : null}
         </span>
+        {/* A duração fecha a linha, alinhada à direita de todas. */}
+        <span className="w-12 shrink-0 text-right text-xs tabular-nums text-neutral-500">{formatDuration(l.durationSec)}</span>
       </Link>
     </div>
   );
@@ -464,6 +470,7 @@ export default function Course() {
               playlistNosDownloads: data.playlistNosDownloads,
             }}
             onNotice={(t) => setNotice(t)}
+            pedirBaixar={pedirBaixar}
           />
         </div>
       </div>
@@ -659,6 +666,14 @@ export default function Course() {
             <LayoutGrid size={16} /> Grade
           </button>
         </div>
+        <OrigemDoCurso source={data.source} deLink={!!data.deLink} />
+        {(data.source !== 'local' || data.deLink) && (
+          <BotaoBaixarCurso
+            baixando={!!downloads?.itens.some((e) => e.courseId === data.id && e.ativo)}
+            tudoBaixado={data.source !== 'local' && !!data.download && data.download.total > 0 && data.download.baixadas >= data.download.total}
+            onBaixar={() => setPedirBaixar((n) => n + 1)}
+          />
+        )}
         {/* Slider só no desktop: no celular a grade já clampa a 45vw e o controle
             não teria efeito — e cortava o toggle Lista/Grade em 375px. */}
         {view === 'grid' && (
@@ -747,6 +762,11 @@ export default function Course() {
           proposta={proposta}
           onSalvar={salvarMapa}
           onPular={pularMapa}
+          onPorTexto={() => {
+            setMapeando(null);
+            setProposta(undefined);
+            setPorTexto(true);
+          }}
           onFechar={() => {
             setMapeando(null);
             setProposta(undefined);
@@ -805,5 +825,48 @@ export default function Course() {
         />
       )}
     </div>
+  );
+}
+
+const quadrado =
+  'inline-grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-300';
+
+/** De onde o curso veio: Telegram, Google Drive, uma pasta do computador ou a extensão (link). */
+function OrigemDoCurso({ source, deLink }: { source: 'local' | 'drive' | 'telegram'; deLink: boolean }) {
+  const [Icone, nome] =
+    source === 'telegram'
+      ? [FaTelegram, 'Telegram']
+      : source === 'drive'
+        ? [FaGoogleDrive, 'Google Drive']
+        : deLink
+          ? [Puzzle, 'Extensão do navegador']
+          : [Folder, 'Pasta do computador'];
+  return (
+    <span className={quadrado} title={`Veio de: ${nome}`} role="img" aria-label={`Veio de: ${nome}`}>
+      <Icone size={18} aria-hidden />
+    </span>
+  );
+}
+
+/** O "Baixar" do curso à mão, sem abrir o menu ⋯. */
+function BotaoBaixarCurso({ baixando, tudoBaixado, onBaixar }: { baixando: boolean; tudoBaixado: boolean; onBaixar: () => void }) {
+  const rotulo = baixando ? 'Baixando' : tudoBaixado ? 'Tudo baixado' : 'Baixar o curso';
+  return (
+    <button
+      type="button"
+      onClick={onBaixar}
+      disabled={baixando || tudoBaixado}
+      aria-label={rotulo}
+      title={rotulo}
+      className={`${quadrado} hover:bg-neutral-800 hover:text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:hover:bg-neutral-900 ${tudoBaixado ? 'text-green-400 disabled:hover:text-green-400' : ''}`}
+    >
+      {baixando ? (
+        <LoaderCircle size={18} aria-hidden className="animate-spin motion-reduce:animate-none" />
+      ) : tudoBaixado ? (
+        <CircleCheck size={18} aria-hidden />
+      ) : (
+        <IconeDownload size={18} aria-hidden />
+      )}
+    </button>
   );
 }

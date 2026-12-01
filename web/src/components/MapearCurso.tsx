@@ -163,7 +163,10 @@ export default function MapearCurso({
   onPular,
   onFechar,
   proposta,
+  onPorTexto,
 }: {
+  /** Trocar para o "por texto": a pessoa cola o índice e o Claude Code monta os módulos. */
+  onPorTexto?: () => void;
   curso: CourseDetail;
   /** A proposta do Claude (Organizar por texto): a tela já abre montada por ela. */
   proposta?: Proposta;
@@ -479,6 +482,16 @@ export default function MapearCurso({
               segue esta estrutura.
             </p>
           </div>
+          {onPorTexto && (
+            <button
+              type="button"
+              className={botao}
+              disabled={salvando}
+              onClick={() => (mexeu && !confirm('Trocar para o texto sem salvar o que você organizou?') ? null : onPorTexto())}
+            >
+              Organizar por texto
+            </button>
+          )}
           <button type="button" className={botao} disabled={salvando} onClick={() => (mexeu && !confirm('Sair sem salvar o que você organizou?') ? null : fechar())}>
             {primeiraVez ? 'Agora não' : 'Cancelar'}
           </button>
