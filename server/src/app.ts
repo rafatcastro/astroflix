@@ -197,7 +197,12 @@ export function buildApp(
   // A lista de revisão no Obsidian (opcional, desligada até a pessoa ligar).
   const cliObsidian = criarCli();
   const obsidian = criarServicoObsidian(db, cliObsidian);
-  app.register(revisaoRoutes, { db, aoMarcar: () => obsidian.agendar() });
+  app.register(revisaoRoutes, {
+    db,
+    aoMarcar: () => obsidian.agendar(),
+    mandarParaObsidian: (chave) => obsidian.mandar(chave),
+    noObsidian: () => ({ ativo: obsidian.estado().config.ativo, mandados: obsidian.mandados() }),
+  });
   app.register(obsidianRoutes, { db, cli: cliObsidian, servico: obsidian });
   app.addHook('onClose', async () => obsidian.parar());
   // Só o app de verdade sincroniza sozinho a cada minuto.

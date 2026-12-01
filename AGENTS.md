@@ -372,23 +372,23 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   a aula para e não toca (`BloqueioDaPausa`) até acabar ou ser pulada; o fim da pausa espera a
   pessoa começar o próximo foco.
 - `routes/revisao.ts`: a **lista de revisão** do menu principal (`PainelRevisao`, em
-  `components/Revisao.tsx`, no fim do menu, depois das categorias): o que foi concluído ontem, na semana passada
-  (segunda a domingo) e no mês passado, agrupado por curso e módulo, com uma caixinha por aula e por
-  módulo. A revisão é fora do app (só lembrar), então o item não leva à aula. As listas não são
-  guardadas: saem de `progress.completed_at` (no dia local) a cada `GET /api/revisao`, e o período que
-  passou some sozinho (a lista pulada não acumula). Só a marcação fica, em `revisoes` (v18), presa a
-  curso + `rel_path` (o id da aula é de cada máquina); desmarcar grava `revisada=0` para a nuvem levar
-  o desfeito, e vale o `alterado_em` mais novo (`mesclar_revisao` no `schema.sql`).
-- `obsidian/`: a lista de revisão no **Obsidian**, em ida e volta, pela **CLI oficial** (`obsidian`, ligada em
-  Obsidian → Configurações → Geral; `cli.ts` a procura também fora do PATH) e o plugin **Tasks**. Opcional e
-  desligado até a pessoa ligar (Configurações → Conta, linha Obsidian; o Google, o Telegram e o Anki também moram na Conta; `routes/obsidian.ts`, `obsidian.config` em `settings`:
-  cofre e nota, padrão `Revisões.md`). Cada módulo de cada lista vira `- [ ] Revisar Curso — Módulo (n aulas)
-  📅 <data> 🆔 rv…`: ontem vence hoje, a semana passada no domingo desta, o mês passado no fim deste. O `🆔` é
-  como a tarefa é reconhecida. A cada minuto e 1,5 s depois de marcar no app (`aoMarcar`), **só com o Obsidian
-  aberto** (a CLI abriria o app), `sincronizar.ts` lê as tarefas da nota e compara com o último estado combinado
-  (`obsidian.tarefas`): mudou lá, marca as aulas do módulo aqui (`marcarAulas`); mudou aqui, `task ref=… done|todo`.
-  O que nunca foi mandado vai ao fim da nota sob o título do período (`append heading=` se o título já foi);
-  tarefa que a pessoa apagou não volta. A CLI responde erro com código 0 ("Error: …"), conferido em `cli.ts`.
+  `components/Revisao.tsx`, no fim do menu; `AlertaRevisao` no topo quando algo venceu). É **manual**: a pessoa
+  marca "Revisar" na aula (`BotaoRevisar` no player, `OpcoesDeRevisao` no botão direito da aula) com um prazo:
+  amanhã, em 1 semana ou em 1 mês. A lista junta as aulas por curso › módulo, com uma caixinha por grupo
+  (`chaveDoGrupo`). Passou do prazo sem revisar: "Não revisadas", com o ícone vermelho que só sai revisando. As
+  revisadas ficam 30 dias como histórico, com a data. Cada marcação é uma linha de `revisoes` (v18,
+  sincronizada; curso + `rel_path`): `periodo` = `prazo:AAAA-MM-DD` ou `fora` (tirada), `revisada`, e vale o
+  `alterado_em` mais novo (`mesclar_revisao` no `schema.sql`, que também protege o `periodo`: rodar de novo).
+  Marcar de novo uma aula revisada cria outra linha (o histórico fica). As linhas antigas (`dia:`, `semana:`,
+  `mes:`, das listas automáticas de antes) são ignoradas.
+- `obsidian/`: a revisão no **Obsidian**, só quando a pessoa pede, pela **CLI oficial** (`obsidian`, ligada em
+  Obsidian → Configurações → Geral; `cli.ts` a procura também fora do PATH) e o plugin **Tasks**. Ligado em
+  Configurações → Conta (linha Obsidian: cofre e nota, padrão `Revisões.md`, `obsidian.config` em `settings`).
+  O botão "Mandar ao Obsidian" do item (`POST /api/revisao/obsidian`, `mandar`) acrescenta
+  `- [ ] Revisar Curso — Módulo (n aulas) 📅 <prazo> 🆔 rv…` ao fim da nota. Só o que foi mandado
+  (`obsidian.tarefas`) sincroniza: a cada minuto e 1,5 s depois de marcar no app, **só com o Obsidian aberto**,
+  marcado lá revisa as aulas aqui (`marcarRevisadas`), revisado aqui faz `task ref=… done`. Tarefa apagada da
+  nota é esquecida. A CLI responde erro com código 0 ("Error: …"), conferido em `cli.ts`.
 - `media/`: `ffmpeg.ts` detecta ffmpeg/ffprobe e `thumbs.ts` gera as capas. As rotas de capa só
   respondem com o que está no disco (`capaNoDisco`) e, se falta, pedem à `fila-capas.ts` e devolvem
   404 na hora (esperar a rede prendia as conexões da janela). A fila é LIFO (o que está na tela

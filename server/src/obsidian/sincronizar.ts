@@ -1,15 +1,13 @@
-import { createHash } from 'node:crypto';
 import type { Db } from '../db';
-import { diaLocal } from '../routes/estudo';
-import { listasDeRevisao, marcarAulas, type ListaRevisao } from '../routes/revisao';
+import { listasDeRevisao, marcarRevisadas, type GrupoRevisao } from '../routes/revisao';
 import { FalhaObsidian, type CliObsidian } from './cli';
 
-// A lista de revisão no Obsidian, em ida e volta (a pessoa revisa pelo plugin Tasks).
-// Cada módulo de cada lista vira uma tarefa com data final e um `🆔`, que é como ela
-// é reconhecida depois. O que mudou de cada lado se descobre comparando com o último
-// estado combinado (`obsidian.tarefas` em settings): mudou no Obsidian, as aulas do
-// módulo são marcadas aqui; mudou aqui, a tarefa é marcada lá. A tarefa que a pessoa
-// apagou da nota não volta: só vai o que nunca foi mandado.
+// A lista de revisão no Obsidian (plugin Tasks), só quando a pessoa pede: o botão
+// "Obsidian" de um item manda aquele curso › módulo como tarefa, com o prazo como
+// data final e um `🆔`, que é como ela é reconhecida depois. Daí em diante, marcar de
+// um lado marca do outro: a cada minuto (e logo depois de marcar no app), só com o
+// Obsidian aberto, compara-se com o último estado combinado (`obsidian.tarefas`).
+// A tarefa que a pessoa apagou da nota é esquecida.
 
 export interface ConfigObsidian {
   ativo: boolean;
@@ -30,10 +28,9 @@ export interface EstadoObsidian {
 
 const CHAVE_CONFIG = 'obsidian.config';
 const CHAVE_TAREFAS = 'obsidian.tarefas';
-const CHAVE_TITULOS = 'obsidian.titulos';
 export const NOTA_PADRAO = 'Revisões.md';
 
-type Combinado = Record<string, { periodo: string; feito: boolean }>;
+type Combinado = Record<string, { feito: boolean }>;
 
 function ler<T>(db: Db, chave: string, padrao: T): T {
   const r = db.prepare('SELECT value FROM settings WHERE key=?').get(chave) as { value: string } | undefined;
@@ -51,69 +48,13 @@ function gravar(db: Db, chave: string, valor: unknown): void {
 export const lerConfig = (db: Db): ConfigObsidian => ({ ativo: false, cofre: null, nota: NOTA_PADRAO, ...ler<Partial<ConfigObsidian>>(db, CHAVE_CONFIG, {}) });
 export const gravarConfig = (db: Db, c: ConfigObsidian) => gravar(db, CHAVE_CONFIG, c);
 
-const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-const dataBr = (dia: string, comAno = true) => {
-  const [a, m, d] = dia.split('-');
-  return comAno ? `${d}/${m}/${a}` : `${d}/${m}`;
-};
-const mais = (dia: string, n: number) => {
-  const [a, m, d] = dia.split('-').map(Number);
-  return diaLocal(new Date(a, m - 1, d + n));
-};
-
-/** A data final da lista: ontem vence hoje, a semana passada no domingo desta, o mês passado no fim deste. */
-export function dataFinal(l: ListaRevisao): string {
-  if (l.tipo === 'dia') return mais(l.ate, 1);
-  if (l.tipo === 'semana') return mais(l.ate, 7);
-  const [a, m] = l.ate.split('-').map(Number);
-  return diaLocal(new Date(a, m + 1, 0));
-}
-
-export function tituloDoPeriodo(l: ListaRevisao): string {
-  if (l.tipo === 'dia') return `Revisão de ontem · ${dataBr(l.de)}`;
-  if (l.tipo === 'semana') return `Revisão da semana · ${dataBr(l.de, false)} a ${dataBr(l.ate)}`;
-  const [a, m] = l.de.split('-').map(Number);
-  return `Revisão do mês · ${MESES[m - 1]} de ${a}`;
-}
-
 // O `\` e a quebra de linha teriam sentido para a CLI ("Use \n for newline").
 const limpo = (t: string) => t.replace(/[\\\r\n]+/g, ' ').trim();
 
-interface Unidade {
-  id: string;
-  lista: ListaRevisao;
-  aulas: string[];
-  feito: boolean;
-  linha: string;
-}
-
-function unidadesDe(listas: ListaRevisao[]): Unidade[] {
-  const r: Unidade[] = [];
-  for (const l of listas) {
-    const vence = dataFinal(l);
-    for (const c of l.cursos) {
-      for (const m of c.modulos) {
-        const id = 'rv' + createHash('sha256').update(`${l.periodo}|${c.id}|${m.nome ?? ''}`).digest('hex').slice(0, 10);
-        const n = m.aulas.length;
-        // Módulo meio revisado ainda não está revisado.
-        const feito = m.aulas.every((a) => a.revisada);
-        const nome = m.nome ? `${limpo(c.titulo)} — ${limpo(m.nome.split('/').filter(Boolean).pop() ?? m.nome)}` : limpo(c.titulo);
-        r.push({
-          id,
-          lista: l,
-          aulas: m.aulas.map((a) => a.id),
-          feito,
-          linha: `- [${feito ? 'x' : ' '}] Revisar ${nome} (${n} aula${n === 1 ? '' : 's'}) 📅 ${vence} 🆔 ${id}`,
-        });
-      }
-    }
-  }
-  return r;
-}
-
-interface TarefaNaNota {
-  linha: string;
-  feito: boolean;
+function linhaDe(g: GrupoRevisao): string {
+  const n = g.aulas.length;
+  const nome = g.modulo ? `${limpo(g.curso)} — ${limpo(g.modulo.split('/').filter(Boolean).pop() ?? g.modulo)}` : limpo(g.curso);
+  return `- [ ] Revisar ${nome} (${n} aula${n === 1 ? '' : 's'}) 📅 ${g.prazo} 🆔 ${g.chave}`;
 }
 
 export function criarServicoObsidian(db: Db, cli: CliObsidian | null) {
@@ -124,80 +65,56 @@ export function criarServicoObsidian(db: Db, cli: CliObsidian | null) {
   let agendado: NodeJS.Timeout | undefined;
   let intervalo: NodeJS.Timeout | undefined;
 
+  const cofreDe = (cfg: ConfigObsidian) => (cfg.cofre ? [`vault=${cfg.cofre}`] : []);
+
+  /** As tarefas da nota, pelo 🆔. null = a nota ainda não existe. */
+  async function lerNota(cfg: ConfigObsidian): Promise<Map<string, { linha: string; feito: boolean }> | null> {
+    let lidas: Array<{ status: string; text: string; line: string | number }> = [];
+    try {
+      lidas = JSON.parse(await cli!.rodar([...cofreDe(cfg), 'tasks', `path=${cfg.nota}`, 'format=json'])) as typeof lidas;
+    } catch (e) {
+      if (e instanceof FalhaObsidian && /not found/i.test(e.message) && !/vault/i.test(e.message)) return null;
+      throw e;
+    }
+    const naNota = new Map<string, { linha: string; feito: boolean }>();
+    for (const t of Array.isArray(lidas) ? lidas : []) {
+      const id = /🆔\s*([A-Za-z0-9_-]+)/u.exec(t.text ?? '')?.[1];
+      if (id) naNota.set(id, { linha: String(t.line), feito: /^[xX]$/.test(t.status) });
+    }
+    return naNota;
+  }
+
   async function rodar(): Promise<void> {
     const cfg = lerConfig(db);
-    if (!cfg.ativo) return;
+    const combinado = ler<Combinado>(db, CHAVE_TAREFAS, {});
+    if (!cfg.ativo || !Object.keys(combinado).length) return;
     if (!cli) return void (erro = 'sem-cli');
     if (!cli.aberto()) return void (erro = 'fechado');
-    const cofre = cfg.cofre ? [`vault=${cfg.cofre}`] : [];
     try {
-      let notaExiste = true;
-      let lidas: Array<{ status: string; text: string; line: string | number }> = [];
-      try {
-        lidas = JSON.parse(await cli.rodar([...cofre, 'tasks', `path=${cfg.nota}`, 'format=json'])) as typeof lidas;
-      } catch (e) {
-        if (!(e instanceof FalhaObsidian && /not found/i.test(e.message) && !/vault/i.test(e.message))) throw e;
-        notaExiste = false;
-      }
-      const naNota = new Map<string, TarefaNaNota>();
-      for (const t of Array.isArray(lidas) ? lidas : []) {
-        const id = /🆔\s*([A-Za-z0-9_-]+)/u.exec(t.text ?? '')?.[1];
-        if (id) naNota.set(id, { linha: String(t.line), feito: /^[xX]$/.test(t.status) });
-      }
-
-      const unidades = unidadesDe(listasDeRevisao(db));
-      const combinado = ler<Combinado>(db, CHAVE_TAREFAS, {});
-      const novos: Unidade[] = [];
-      for (const u of unidades) {
-        const antes = combinado[u.id];
-        const la = naNota.get(u.id);
+      const naNota = (await lerNota(cfg)) ?? new Map();
+      const listas = listasDeRevisao(db);
+      const abertos = new Map([...listas.pendentes, ...listas.atrasadas].map((g) => [g.chave, g]));
+      for (const [chave, antes] of Object.entries(combinado)) {
+        const la = naNota.get(chave);
+        // Apagada da nota: esquecida.
         if (!la) {
-          // Nunca mandada: vai agora. Mandada e sumida: a pessoa apagou, fica assim.
-          if (!antes) {
-            novos.push(u);
-            combinado[u.id] = { periodo: u.lista.periodo, feito: u.feito };
-          }
+          delete combinado[chave];
           continue;
         }
-        // Vista pela primeira vez aqui (criada por outra máquina, com o cofre sincronizado):
-        // o ponto de partida é o estado do app.
-        const base = antes?.feito ?? u.feito;
-        if (la.feito !== base) {
-          marcarAulas(db, u.lista.periodo, u.aulas, la.feito);
-          combinado[u.id] = { periodo: u.lista.periodo, feito: la.feito };
-        } else if (u.feito !== base) {
-          await cli.rodar([...cofre, 'task', `ref=${cfg.nota}:${la.linha}`, u.feito ? 'done' : 'todo']);
-          combinado[u.id] = { periodo: u.lista.periodo, feito: u.feito };
+        const grupo = abertos.get(chave);
+        // Fora da lista aberta = revisado no app (ou tirado da revisão).
+        const aqui = !grupo;
+        if (la.feito && !antes.feito && grupo) {
+          marcarRevisadas(db, grupo.aulas.map((a) => a.id), true);
+          combinado[chave] = { feito: true };
+        } else if (aqui !== antes.feito && aqui && !la.feito) {
+          await cli.rodar([...cofreDe(cfg), 'task', `ref=${cfg.nota}:${la.linha}`, 'done']);
+          combinado[chave] = { feito: true };
         } else {
-          combinado[u.id] = { periodo: u.lista.periodo, feito: base };
+          combinado[chave] = { feito: la.feito || aqui };
         }
       }
-
-      // Depois das marcações, porque acrescentar no fim não muda as linhas de cima.
-      if (novos.length) {
-        if (!notaExiste) {
-          await cli.rodar([...cofre, 'create', `path=${cfg.nota}`, `content=# Revisões\\n\\nTarefas criadas pelo Astroflix a partir das aulas concluídas.`]);
-        }
-        const titulos = new Set(ler<string[]>(db, CHAVE_TITULOS, []));
-        const porLista = new Map<string, Unidade[]>();
-        for (const u of novos) porLista.set(u.lista.periodo, [...(porLista.get(u.lista.periodo) ?? []), u]);
-        for (const [periodo, us] of porLista) {
-          const titulo = tituloDoPeriodo(us[0].lista);
-          // O título do período vai uma vez; o que chega depois (aula concluída noutra
-          // máquina) entra embaixo dele.
-          const comTitulo = !titulos.has(periodo) || !notaExiste;
-          const linhas = us.map((u) => u.linha).join('\\n');
-          if (comTitulo) await cli.rodar([...cofre, 'append', `path=${cfg.nota}`, `content=\\n## ${titulo}\\n${linhas}`]);
-          else await cli.rodar([...cofre, 'append', `path=${cfg.nota}`, `heading=${titulo}`, `content=${linhas}`]);
-          titulos.add(periodo);
-        }
-        const vivos = new Set(unidades.map((u) => u.lista.periodo));
-        gravar(db, CHAVE_TITULOS, [...titulos].filter((p) => vivos.has(p)));
-      }
-
-      // Só os períodos de agora: os que passaram não voltam a ser listados.
-      const vivos = new Set(unidades.map((u) => u.lista.periodo));
-      gravar(db, CHAVE_TAREFAS, Object.fromEntries(Object.entries(combinado).filter(([, v]) => vivos.has(v.periodo))));
+      gravar(db, CHAVE_TAREFAS, combinado);
       ultima = new Date().toISOString();
       erro = null;
       mensagem = null;
@@ -207,7 +124,37 @@ export function criarServicoObsidian(db: Db, cli: CliObsidian | null) {
     }
   }
 
+  /** O botão "Obsidian" de um item: a tarefa vai para o fim da nota. */
+  async function mandar(chave: string): Promise<boolean> {
+    const cfg = lerConfig(db);
+    if (!cfg.ativo || !cli || !cli.aberto()) return false;
+    const listas = listasDeRevisao(db);
+    const grupo = [...listas.pendentes, ...listas.atrasadas].find((g) => g.chave === chave);
+    if (!grupo) return false;
+    try {
+      const naNota = await lerNota(cfg);
+      if (naNota?.has(chave)) return true;
+      if (naNota === null) {
+        await cli.rodar([...cofreDe(cfg), 'create', `path=${cfg.nota}`, `content=# Revisões\\n\\nTarefas mandadas pelo Astroflix.\\n`]);
+      }
+      await cli.rodar([...cofreDe(cfg), 'append', `path=${cfg.nota}`, `content=${linhaDe(grupo)}`]);
+      const combinado = ler<Combinado>(db, CHAVE_TAREFAS, {});
+      combinado[chave] = { feito: false };
+      gravar(db, CHAVE_TAREFAS, combinado);
+      ultima = new Date().toISOString();
+      erro = null;
+      return true;
+    } catch (e) {
+      erro = 'falhou';
+      mensagem = e instanceof Error ? e.message : String(e);
+      return false;
+    }
+  }
+
   const servico = {
+    mandar,
+    /** Os itens já mandados (o botão vira "no Obsidian"). */
+    mandados: (): string[] => Object.keys(ler<Combinado>(db, CHAVE_TAREFAS, {})),
     sincronizar(): Promise<void> {
       rodando ??= rodar().finally(() => {
         rodando = null;

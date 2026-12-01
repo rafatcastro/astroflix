@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useRef, useState, useEffect, type DragEvent, type MouseEvent, type ReactNode } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { OpcoesDeRevisao } from '../components/Revisao';
 import { useCourse, useDownloads, useSetComplete } from '../api/hooks';
 import { FaGoogleDrive, FaTelegram } from 'react-icons/fa6';
 import { CircleCheck, Download as IconeDownload, Folder, LoaderCircle, Puzzle } from 'lucide-react';
@@ -735,7 +736,7 @@ export default function Course() {
             role="menu"
             aria-label={menuAula.l.title}
             className="fixed z-40 w-48 overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 py-1 shadow-lg shadow-black/40"
-            style={{ left: Math.min(menuAula.x, window.innerWidth - 200), top: Math.min(menuAula.y, window.innerHeight - 110) }}
+            style={{ left: Math.min(menuAula.x, window.innerWidth - 200), top: Math.min(menuAula.y, window.innerHeight - 300) }}
             onKeyDown={(e) => e.key === 'Escape' && setMenuAula(null)}
           >
             <button
@@ -750,6 +751,7 @@ export default function Course() {
             >
               Renomear
             </button>
+            <RevisaoNoMenu lessonId={menuAula.l.id} onFeito={() => setMenuAula(null)} />
             {data?.source === 'local' || menuAula.l.missing ? null : menuAula.l.baixada && data?.pastaConectada ? (
               // Pasta conectada: o arquivo é da pessoa, e o app não o apaga.
               <div role="menuitem" aria-disabled className="px-3 py-2.5 text-sm text-neutral-500">
@@ -899,5 +901,15 @@ function BotaoBaixarCurso({
         <IconeDownload size={18} aria-hidden />
       )}
     </button>
+  );
+}
+
+/** "Revisar" no botão direito da aula: os prazos e, se já está na lista, tirar. */
+function RevisaoNoMenu({ lessonId, onFeito }: { lessonId: string; onFeito: () => void }) {
+  const { data } = useQuery({ queryKey: ['revisaoDaAula', lessonId], queryFn: () => api.prazoDaRevisao(lessonId) });
+  return (
+    <div className="border-y border-neutral-800 px-1 py-1">
+      <OpcoesDeRevisao aulas={[lessonId]} prazoAtual={data?.prazo ?? null} onFeito={onFeito} />
+    </div>
   );
 }

@@ -226,6 +226,8 @@ language plpgsql as $$
 begin
   if new.alterado_em < old.alterado_em then
     new.revisada := old.revisada;
+    -- v2.2: o período virou o prazo ("prazo:AAAA-MM-DD") ou "fora" (tirada da revisão).
+    new.periodo := old.periodo;
     new.alterado_em := old.alterado_em;
   end if;
   return new;

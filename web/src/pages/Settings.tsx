@@ -388,8 +388,8 @@ function LinhaObsidian() {
       info={
         <>
           <p>
-            A lista de revisão vira tarefas do plugin Tasks, uma por módulo, com data final: ontem vence hoje, a semana passada no domingo e o
-            mês passado no fim do mês. Marcar de um lado marca do outro.
+            No item da lista de revisão, "Mandar ao Obsidian" cria a tarefa no plugin Tasks, com o prazo como data final. Daí em diante, marcar
+            de um lado marca do outro.
           </p>
           <ol className="list-decimal space-y-1.5 pl-5">
             <li>
@@ -399,6 +399,7 @@ function LinhaObsidian() {
               Instale o plugin da comunidade <strong className="text-neutral-100">Tasks</strong>.
             </li>
             <li>Volte aqui e ligue o switch. Escolha o cofre e a nota (padrão Revisões.md).</li>
+            <li>Na lista de revisão do menu principal, use "Mandar ao Obsidian" no item que quiser.</li>
             <li>Sincroniza a cada minuto, só com o Obsidian aberto.</li>
           </ol>
         </>

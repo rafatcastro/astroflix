@@ -519,7 +519,7 @@ export function criarSincronizador(deps: {
         if (local && Date.parse(local.alterado_em) > Date.parse(String(r.alterado_em))) return;
         db.prepare(
           `INSERT INTO revisoes (id, periodo, course_id, rel_path, revisada, alterado_em) VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET revisada=excluded.revisada, alterado_em=excluded.alterado_em`,
+           ON CONFLICT(id) DO UPDATE SET periodo=excluded.periodo, revisada=excluded.revisada, alterado_em=excluded.alterado_em`,
         ).run(r.id, r.periodo, r.curso_id, r.rel_path, bool(r.revisada) ? 1 : 0, new Date(String(r.alterado_em)).toISOString());
         return;
       }

@@ -457,16 +457,22 @@ export interface ResumoEstudo {
   porCategoria: Record<string, NumerosEstudo>;
 }
 
-// Lista de revisão (server/src/routes/revisao.ts): montada das aulas concluídas a cada pedido.
-export interface AulaRevisao { id: string; titulo: string; revisada: boolean }
-export interface ListaRevisao {
-  tipo: 'dia' | 'semana' | 'mes';
-  /** A chave do período, que volta no marcar. */
-  periodo: string;
-  /** Primeiro e último dia local (YYYY-MM-DD), inclusivos. */
-  de: string;
-  ate: string;
-  cursos: Array<{ id: string; titulo: string; modulos: Array<{ nome: string | null; aulas: AulaRevisao[] }> }>;
+// Lista de revisão (server/src/routes/revisao.ts): as aulas marcadas "Revisar", por curso e módulo.
+export type PrazoRevisao = 'dia' | 'semana' | 'mes';
+export interface GrupoRevisao {
+  chave: string;
+  cursoId: string;
+  curso: string;
+  modulo: string | null;
+  prazo: string;
+  revisadaEm: string | null;
+  aulas: Array<{ id: string; titulo: string }>;
+}
+export interface ListasRevisao {
+  pendentes: GrupoRevisao[];
+  atrasadas: GrupoRevisao[];
+  revisadas: GrupoRevisao[];
+  obsidian: { ativo: boolean; mandados: string[] };
 }
 
 // Configurações → Obsidian (server/src/obsidian): a lista de revisão no plugin Tasks, em ida e volta.
@@ -489,12 +495,16 @@ export interface AulaAchada {
 export const api = {
   buscarAulas: (q: string) => jsonFetch<{ aulas: AulaAchada[]; total: number }>(`/api/busca/aulas?q=${encodeURIComponent(q)}`),
   estudoResumo: () => jsonFetch<ResumoEstudo>('/api/estudo/resumo'),
-  revisao: () => jsonFetch<{ listas: ListaRevisao[] }>('/api/revisao'),
+  revisao: () => jsonFetch<ListasRevisao>('/api/revisao'),
+  prazoDaRevisao: (lessonId: string) => jsonFetch<{ prazo: string | null }>(`/api/revisao/aulas/${lessonId}`),
+  marcarParaRevisar: (b: { aulas: string[]; prazo: PrazoRevisao | null }) =>
+    jsonFetch<void>('/api/revisao/aulas', { method: 'PUT', body: JSON.stringify(b) }),
+  mandarRevisaoParaObsidian: (chave: string) => jsonFetch<void>('/api/revisao/obsidian', { method: 'POST', body: JSON.stringify({ chave }) }),
   obsidian: () => jsonFetch<EstadoObsidian>('/api/obsidian'),
   configurarObsidian: (b: { ativo?: boolean; cofre?: string | null; nota?: string }) =>
     jsonFetch<EstadoObsidian>('/api/obsidian', { method: 'PUT', body: JSON.stringify(b) }),
   sincronizarObsidian: () => jsonFetch<EstadoObsidian>('/api/obsidian/sincronizar', { method: 'POST' }),
-  marcarRevisao: (b: { periodo: string; aulas: string[]; revisada: boolean }) =>
+  marcarRevisao: (b: { aulas: string[]; revisada: boolean }) =>
     jsonFetch<void>('/api/revisao', { method: 'PUT', body: JSON.stringify(b) }),
   registrarPomodoro: (b: { categoriaId: string | null; inicio: string; fim: string; minutos: number }) =>
     jsonFetch<{ id: string }>('/api/estudo/pomodoros', { method: 'POST', body: JSON.stringify(b) }),

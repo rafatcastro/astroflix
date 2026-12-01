@@ -15,6 +15,7 @@ import { ATALHOS } from '../help/content';
 import { ArrowLeft, Camera, SkipBack, SkipForward, Check, Repeat, HelpCircle, X, Expand, Cards } from '../components/icons';
 import FlashcardsPanel from '../components/FlashcardsPanel';
 import { BloqueioDaPausa, WidgetPomodoro } from '../components/Pomodoro';
+import { BotaoRevisar } from '../components/Revisao';
 import { useTocando } from '../lib/tocando';
 import { usePomodoro } from '../lib/pomodoro';
 import { CaixaConcluida } from '../components/CaixaConcluida';
@@ -1060,6 +1061,10 @@ export default function Lesson() {
               <CaixaConcluida feito={lesson.completed} size={18} />
               {lesson.completed ? 'Concluída' : 'Concluir'}
             </button>
+            <BotaoRevisar
+              lessonId={lesson.id}
+              className="flex h-11 items-center gap-1.5 rounded-lg bg-neutral-800 px-3 text-sm text-neutral-200 transition-colors hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 motion-reduce:transition-none"
+            />
             <IconButton label="Aula anterior (P)" disabled={!lesson.prevLessonId} onClick={() => lesson.prevLessonId && goTo(lesson.prevLessonId)}>
               <SkipBack />
             </IconButton>

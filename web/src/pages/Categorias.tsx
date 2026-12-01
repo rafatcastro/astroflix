@@ -10,7 +10,7 @@ import { CampoBusca } from '../components/CampoBusca';
 import { ResultadosDaBusca } from '../components/BuscaGeral';
 import { ContinuarDeOnde } from '../components/ContinuarDeOnde';
 import { EstudoDeHoje, PainelEstudo } from '../components/Pomodoro';
-import { PainelRevisao } from '../components/Revisao';
+import { AlertaRevisao, PainelRevisao } from '../components/Revisao';
 import { Plus, Settings as SettingsIcon } from '../components/icons';
 
 // O menu principal: as categorias (Pós, Concurso, Inglês…), a última aberta
@@ -130,6 +130,7 @@ export default function Categorias() {
         <ResultadosDaBusca busca={busca} cursos={cursos ?? []} docs={docs ?? []} cats={cats ?? []} />
       ) : (
       <>
+      <AlertaRevisao />
       <ContinuarDeOnde cursos={cursos ?? []} cats={cats ?? []} />
       <PainelEstudo />
 
