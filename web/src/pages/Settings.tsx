@@ -14,7 +14,8 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import ApagarCategoria from '../components/ApagarCategoria';
 import Banner from '../components/Banner';
 import PainelDownloads from '../components/PainelDownloads';
-import { ArrowLeft } from '../components/icons';
+import { ArrowLeft, Info } from '../components/icons';
+import { Monitor, Moon, Sun } from 'lucide-react';
 
 const plural = (n: number) => (n === 1 ? '' : 's');
 
@@ -59,7 +60,8 @@ function Interruptor({ ligado, onMudar, rotulo, desabilitado }: { ligado: boolea
   );
 }
 
-function SecaoPomodoro() {
+// O pomodoro mora na lista da Conta, abaixo do Obsidian: um switch e, ligado, os tempos.
+function LinhaPomodoro() {
   const p = usePomodoro();
   const [cfg, setCfg] = useState<ConfigPomodoro>(lerConfig);
   const mudar = (chave: (typeof CAMPOS_POMODORO)[number]['chave'], v: number, min: number, max: number) => {
@@ -69,32 +71,29 @@ function SecaoPomodoro() {
     salvarConfig(n);
   };
   return (
-    <section className="mb-8">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-neutral-300">Pomodoro</h2>
-        <Interruptor ligado={p.ativo} onMudar={p.definirAtivo} rotulo="Usar pomodoro" />
-      </div>
+    <Linha
+      nome="Pomodoro"
+      estado={<span className="text-neutral-400">{p.ativo ? 'Na pausa, o vídeo fica parado até ela acabar ou ser pulada' : 'Desligado'}</span>}
+      acoes={<Interruptor ligado={p.ativo} onMudar={p.definirAtivo} rotulo="Usar pomodoro" />}
+    >
       {p.ativo && (
-        <>
-          <p className="mb-3 mt-1 text-sm text-neutral-500">Inicie pela tela principal. Na pausa, o vídeo fica parado até ela acabar ou ser pulada.</p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {CAMPOS_POMODORO.map((c) => (
-              <label key={c.chave} className="flex flex-col gap-1.5 rounded-lg bg-neutral-900 px-3 py-2.5 text-sm text-neutral-300">
-                {c.rotulo}
-                <TextField
-                  type="number"
-                  min={c.min}
-                  max={c.max}
-                  value={cfg[c.chave]}
-                  onChange={(e) => mudar(c.chave, Number(e.target.value), c.min, c.max)}
-                  className="w-full"
-                />
-              </label>
-            ))}
-          </div>
-        </>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {CAMPOS_POMODORO.map((c) => (
+            <label key={c.chave} className="flex flex-col gap-1.5 rounded-lg bg-neutral-950/40 px-3 py-2.5 text-neutral-300">
+              {c.rotulo}
+              <TextField
+                type="number"
+                min={c.min}
+                max={c.max}
+                value={cfg[c.chave]}
+                onChange={(e) => mudar(c.chave, Number(e.target.value), c.min, c.max)}
+                className="w-full"
+              />
+            </label>
+          ))}
+        </div>
       )}
-    </section>
+    </Linha>
   );
 }
 
@@ -178,16 +177,80 @@ function SecaoConta({ onNotice }: { onNotice: (m: string) => void }) {
 const botaoLinha =
   'min-h-[44px] shrink-0 rounded px-3 text-neutral-400 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40';
 
-/** Uma conexão da Conta: o nome à esquerda, o estado e as ações à direita, e o que mais ela tiver embaixo. */
-function Linha({ nome, estado, acoes, children, id, refLinha }: { nome: string; estado: ReactNode; acoes?: ReactNode; children?: ReactNode; id?: string; refLinha?: Ref<HTMLDivElement> }) {
+/** O "como conectar" de uma conexão, num popup: fora da linha, para ela não crescer. */
+function PopupInfo({ titulo, children, onFechar }: { titulo: string; children: ReactNode; onFechar: () => void }) {
+  return (
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black/60 p-4" onClick={onFechar}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={titulo}
+        className="w-full max-w-md rounded-xl bg-neutral-900 p-5 text-sm text-neutral-300"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === 'Escape' && onFechar()}
+      >
+        <h2 className="font-medium text-neutral-100">{titulo}</h2>
+        <div className="mt-3 space-y-2">{children}</div>
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            autoFocus
+            onClick={onFechar}
+            className="min-h-[44px] rounded-lg bg-neutral-800 px-4 text-neutral-100 hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            Entendi
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Uma linha da Conta: o nome (com o ⓘ do "como conectar"), o estado e as ações, e o que mais ela tiver embaixo. */
+function Linha({
+  nome,
+  estado,
+  acoes,
+  children,
+  id,
+  refLinha,
+  info,
+}: {
+  nome: string;
+  estado?: ReactNode;
+  acoes?: ReactNode;
+  children?: ReactNode;
+  id?: string;
+  refLinha?: Ref<HTMLDivElement>;
+  info?: ReactNode;
+}) {
+  const [vendoInfo, setVendoInfo] = useState(false);
   return (
     <div id={id} ref={refLinha} className="scroll-mt-6 px-3 py-1.5 text-sm">
       <div className="flex min-h-[44px] flex-wrap items-center gap-x-3">
-        <span className="w-28 shrink-0 font-medium text-neutral-200">{nome}</span>
+        <span className="flex w-28 shrink-0 items-center gap-1 font-medium text-neutral-200">
+          {nome}
+          {info && (
+            <button
+              type="button"
+              onClick={() => setVendoInfo(true)}
+              aria-label={`Como conectar o ${nome}`}
+              title="Como conectar"
+              className="grid h-8 w-8 place-items-center rounded-full text-neutral-500 hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              <Info size={16} />
+            </button>
+          )}
+        </span>
         <span className="min-w-0 flex-1 truncate">{estado}</span>
         {acoes && <div className="flex shrink-0 items-center gap-1">{acoes}</div>}
       </div>
       {children && <div className="pb-2 sm:pl-[7.75rem]">{children}</div>}
+      {vendoInfo && info && (
+        <PopupInfo titulo={`Como conectar o ${nome}`} onFechar={() => setVendoInfo(false)}>
+          {info}
+        </PopupInfo>
+      )}
     </div>
   );
 }
@@ -285,6 +348,22 @@ function LinhaAnki() {
       id="anki"
       refLinha={ref}
       nome="Anki"
+      info={
+        <ol className="list-decimal space-y-1.5 pl-5">
+        <li>
+          Instale o{' '}
+          <a href="https://apps.ankiweb.net" onClick={(e) => cliqueFora(e, 'https://apps.ankiweb.net')} className="underline hover:text-neutral-200">
+            Anki
+          </a>{' '}
+          no computador e entre na sua conta do AnkiWeb (Sincronizar).
+        </li>
+        <li>
+          No Anki, vá em <strong className="text-neutral-100">Ferramentas → Complementos → Obter complementos</strong> e cole o código{' '}
+          <code className="text-neutral-100">2055492159</code> (AnkiConnect). Reinicie o Anki.
+        </li>
+        <li>Deixe o Anki aberto enquanto estuda. Os cards entram no baralho Astroflix e sincronizam com o AnkiWeb.</li>
+        </ol>
+      }
       estado={
         <span className={data?.estado === 'conectado' ? 'text-green-400' : 'text-neutral-400'}>
           {estado}
@@ -296,25 +375,7 @@ function LinhaAnki() {
           Testar de novo
         </button>
       }
-    >
-      <details className="text-neutral-400" open={data?.estado === 'fechado'}>
-        <summary className="cursor-pointer py-1 hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">Como conectar</summary>
-        <ol className="list-decimal space-y-1.5 py-1 pl-5">
-          <li>
-            Instale o{' '}
-            <a href="https://apps.ankiweb.net" onClick={(e) => cliqueFora(e, 'https://apps.ankiweb.net')} className="underline hover:text-neutral-200">
-              Anki
-            </a>{' '}
-            no computador e entre na sua conta do AnkiWeb (Sincronizar).
-          </li>
-          <li>
-            No Anki, vá em <strong className="text-neutral-300">Ferramentas → Complementos → Obter complementos</strong> e cole o código{' '}
-            <code className="text-neutral-200">2055492159</code> (AnkiConnect). Reinicie o Anki.
-          </li>
-          <li>Deixe o Anki aberto enquanto estuda. Os cards entram no baralho Astroflix e sincronizam com o AnkiWeb.</li>
-        </ol>
-      </details>
-    </Linha>
+    />
   );
 }
 
@@ -352,6 +413,24 @@ function LinhaObsidian() {
   return (
     <Linha
       nome="Obsidian"
+      info={
+        <>
+          <p>
+            A lista de revisão vira tarefas do plugin Tasks, uma por módulo, com data final: ontem vence hoje, a semana passada no domingo e o
+            mês passado no fim do mês. Marcar de um lado marca do outro.
+          </p>
+          <ol className="list-decimal space-y-1.5 pl-5">
+            <li>
+              No Obsidian, ligue a CLI em <strong className="text-neutral-100">Configurações → Geral → Interface de linha de comando</strong>.
+            </li>
+            <li>
+              Instale o plugin da comunidade <strong className="text-neutral-100">Tasks</strong>.
+            </li>
+            <li>Volte aqui e ligue o switch. Escolha o cofre e a nota (padrão Revisões.md).</li>
+            <li>Sincroniza a cada minuto, só com o Obsidian aberto.</li>
+          </ol>
+        </>
+      }
       estado={<span className={ok ? 'text-green-400' : 'text-neutral-400'}>{estado}</span>}
       acoes={
         <>
@@ -399,15 +478,6 @@ function LinhaObsidian() {
           </label>
         </div>
       )}
-      {data && !data.temCli && (
-        <p className="text-neutral-400">
-          No Obsidian, ligue a CLI em <strong className="text-neutral-300">Configurações → Geral → Interface de linha de comando</strong>, instale o plugin{' '}
-          <strong className="text-neutral-300">Tasks</strong> e volte aqui.
-        </p>
-      )}
-      {!data?.temCli || cfg?.ativo ? null : (
-        <p className="text-neutral-500">A lista de revisão vira tarefas do plugin Tasks, uma por módulo, com data final. Marcar de um lado marca do outro.</p>
-      )}
       {falha && <p className="text-red-400">{falha}</p>}
     </Linha>
   );
@@ -420,6 +490,7 @@ function Conexoes({ onNotice }: { onNotice: (m: string) => void }) {
       <LinhaTelegram onNotice={onNotice} />
       <LinhaAnki />
       <LinhaObsidian />
+      <LinhaPomodoro />
     </div>
   );
 }
@@ -678,26 +749,27 @@ export default function Settings() {
 
       <SecaoConta onNotice={setNotice} />
       <PainelDownloads />
-      <SecaoPomodoro />
 
       <section className="mb-8">
         <h2 className="mb-3 text-sm font-semibold text-neutral-300">Aparência</h2>
         <div className="mb-2 flex items-center justify-between rounded-lg bg-neutral-900 px-3 py-2 text-sm">
           Tema
           <div className="inline-flex overflow-hidden rounded-lg border border-neutral-800" role="radiogroup" aria-label="Tema">
-            {([['sistema', 'Sistema'], ['claro', 'Claro'], ['escuro', 'Escuro']] as const).map(([t, rotulo]) => (
+            {([['sistema', 'Sistema', Monitor], ['claro', 'Claro', Sun], ['escuro', 'Escuro', Moon]] as const).map(([t, rotulo, Icone]) => (
               <button
                 key={t}
                 type="button"
                 role="radio"
                 aria-checked={tema === t}
+                aria-label={rotulo}
+                title={rotulo}
                 onClick={() => {
                   setTema(t);
                   aplicarTema(t);
                 }}
-                className={`min-h-[40px] px-3 ${tema === t ? 'bg-neutral-700 text-neutral-50' : 'bg-neutral-900 text-neutral-300 hover:bg-neutral-800'}`}
+                className={`grid min-h-[40px] min-w-[44px] place-items-center px-3 ${tema === t ? 'bg-neutral-700 text-neutral-50' : 'bg-neutral-900 text-neutral-300 hover:bg-neutral-800'}`}
               >
-                {rotulo}
+                <Icone size={18} aria-hidden />
               </button>
             ))}
           </div>

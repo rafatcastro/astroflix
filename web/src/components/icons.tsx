@@ -108,6 +108,16 @@ export function Repeat({ off, ...p }: IconProps & { off?: boolean }) {
   );
 }
 
+export function Info(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </Svg>
+  );
+}
+
 export function HelpCircle(p: IconProps) {
   return (
     <Svg {...p}>

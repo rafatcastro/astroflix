@@ -105,6 +105,8 @@ export default function PainelDownloads() {
   const itens = data?.itens ?? [];
   const ativos = itens.filter((e) => e.ativo);
   const velocidade = ativos.reduce((s, e) => s + (e.velocidade ?? 0), 0);
+  // Sem nenhum download, a seção não aparece: não há o que acompanhar.
+  if (!itens.length) return null;
 
   return (
     <section className="mb-8">
@@ -112,11 +114,9 @@ export default function PainelDownloads() {
       <p className="mb-3 text-sm text-neutral-400">
         {ativos.length
           ? `Baixando ${ativos.length} curso${ativos.length === 1 ? '' : 's'}${velocidade > 0 ? ` · ${formatBytes(velocidade)}/s` : ''}.`
-          : itens.length
-            ? 'Nenhum download em andamento.'
-            : 'Nenhum download. Use "Baixar" no menu ⋯ de um curso do Drive ou do Telegram.'}
+          : 'Nenhum download em andamento.'}
       </p>
-      {itens.length > 0 && (
+      {(
         <ul className="divide-y divide-neutral-800 rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-3">
           {itens.map((e) => (
             <Item key={e.courseId} e={e} />
