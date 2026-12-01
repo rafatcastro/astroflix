@@ -618,8 +618,9 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
         O que você baixar do Drive e do Telegram vai para a pasta Downloads, uma pasta por curso, com os nomes originais. O que sair de lá
         volta a tocar pela internet.
       </p>
+      <div className="divide-y divide-neutral-800 rounded-lg bg-neutral-900">
       {data?.cache && (
-        <div className="rounded-lg bg-neutral-900 px-3 py-2 text-sm">
+        <div className="px-3 py-2 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-neutral-200">Cache de aulas</div>
@@ -654,9 +655,9 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
       )}
 
       {data && data.cursos.length > 0 && (
-        <div className="mt-2 space-y-1">
+        <>
           {data.cursos.map((c) => (
-            <div key={c.courseId} className="flex items-center justify-between gap-2 rounded-lg bg-neutral-900 px-3 py-1 text-sm">
+            <div key={c.courseId} className="flex items-center justify-between gap-2 px-3 py-1 text-sm">
               <Link to={`/course/${c.courseId}`} className="min-w-0 truncate hover:underline">
                 {c.titulo}
               </Link>
@@ -681,7 +682,7 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
               </div>
             </div>
           ))}
-          <div className="flex justify-end pt-1">
+          <div className="flex justify-end px-3 py-1">
             <button
               type="button"
               onClick={() => setLimpando(true)}
@@ -690,8 +691,9 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
               Limpar tudo…
             </button>
           </div>
-        </div>
+        </>
       )}
+      </div>
 
       {limpando && (
         <ConfirmDialog
@@ -752,7 +754,8 @@ export default function Settings() {
 
       <section className="mb-8">
         <h2 className="mb-3 text-sm font-semibold text-neutral-300">Aparência</h2>
-        <div className="mb-2 flex items-center justify-between rounded-lg bg-neutral-900 px-3 py-2 text-sm">
+        <div className="divide-y divide-neutral-800 rounded-lg bg-neutral-900">
+        <div className="flex min-h-[56px] items-center justify-between gap-3 px-3 py-2 text-sm">
           Tema
           <div className="inline-flex overflow-hidden rounded-lg border border-neutral-800" role="radiogroup" aria-label="Tema">
             {([['sistema', 'Sistema', Monitor], ['claro', 'Claro', Sun], ['escuro', 'Escuro', Moon]] as const).map(([t, rotulo, Icone]) => (
@@ -774,7 +777,7 @@ export default function Settings() {
             ))}
           </div>
         </div>
-        <div className="flex items-center justify-between rounded-lg bg-neutral-900 px-3 py-2 text-sm">
+        <div className="flex min-h-[56px] items-center justify-between gap-3 px-3 py-2 text-sm">
           Cursos em
           <div className="inline-flex overflow-hidden rounded-lg border border-neutral-800" role="radiogroup" aria-label="Cursos em">
             {(['grid', 'list'] as const).map((v) => (
@@ -798,32 +801,34 @@ export default function Settings() {
             ))}
           </div>
         </div>
+        </div>
       </section>
 
       <section className="mb-8">
         <h2 className="mb-3 text-sm font-semibold text-neutral-300">Reprodução</h2>
-        <label className="flex items-center justify-between rounded-lg bg-neutral-900 px-3 py-2 text-sm">
-          Segundos do contador de fim
-          <TextField
-            type="number"
-            min={3}
-            max={120}
-            value={countdown}
-            onChange={(e) => { const n = Number(e.target.value); setCountdown(n); setPref('player.countdownSeconds', n); }}
-            className="w-20 text-right"
-          />
-        </label>
-        <label className="mt-2 flex items-center justify-between rounded-lg bg-neutral-900 px-3 py-2 text-sm">
-          Avançar automaticamente ao fim (padrão)
-          <span className="grid h-11 w-11 place-items-center">
-            <input
-              type="checkbox"
-              checked={autoplay}
-              onChange={(e) => { setAutoplay(e.target.checked); setPref('player.autoplay', e.target.checked); }}
-              className="h-4 w-4 accent-blue-600"
+        <div className="divide-y divide-neutral-800 rounded-lg bg-neutral-900">
+          <label className="flex min-h-[56px] items-center justify-between gap-3 px-3 py-2 text-sm">
+            Segundos do contador de fim
+            <div className="w-24 shrink-0">
+              <TextField
+                type="number"
+                min={3}
+                max={120}
+                value={countdown}
+                onChange={(e) => { const n = Number(e.target.value); setCountdown(n); setPref('player.countdownSeconds', n); }}
+                className="w-full text-right"
+              />
+            </div>
+          </label>
+          <div className="flex min-h-[56px] items-center justify-between gap-3 px-3 py-2 text-sm">
+            Avançar automaticamente ao fim (padrão)
+            <Interruptor
+              ligado={autoplay}
+              rotulo="Avançar automaticamente ao fim"
+              onMudar={(v) => { setAutoplay(v); setPref('player.autoplay', v); }}
             />
-          </span>
-        </label>
+          </div>
+        </div>
       </section>
 
       <SecaoArmazenamento onNotice={setNotice} />
@@ -837,9 +842,9 @@ export default function Settings() {
         {(categorias ?? []).length === 0 ? (
           <div className="text-sm text-neutral-600">Nenhuma categoria.</div>
         ) : (
-          <div className="space-y-1">
+          <div className="divide-y divide-neutral-800 rounded-lg bg-neutral-900">
             {(categorias ?? []).map((c) => (
-              <div key={c.id} className="flex items-center justify-between rounded-lg bg-neutral-900 px-3 py-1 text-sm">
+              <div key={c.id} className="flex items-center justify-between px-3 py-1 text-sm">
                 <span className="truncate">
                   {c.emoji && <span className="mr-2" aria-hidden>{c.emoji}</span>}
                   {c.name}
