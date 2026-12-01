@@ -1,22 +1,13 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 
 // Criar ou editar uma categoria: o nome e o emoji que a representa no menu
-// principal. A grade traz os de estudo mais comuns; qualquer outro entra pelo
-// campo (no macOS, Ctrl+Cmd+Espaço abre o seletor do sistema ali).
+// principal, escolhido num seletor com todos os emojis e busca em português.
+const SeletorEmoji = lazy(() => import('./SeletorEmoji'));
 
-const SUGESTOES = [
-  '🎓', '📚', '📖', '📝', '✏️', '🧠', '💡', '🎯',
-  '💻', '🖥️', '🤖', '🧮', '📊', '📈', '🔬', '🧪',
-  '⚖️', '🏛️', '🩺', '💊', '🏗️', '⚙️', '🔧', '🌎',
-  '🇺🇸', '🇪🇸', '🗣️', '🎵', '🎨', '📷', '🎬', '💼',
-  '💰', '🏆', '⭐', '🔥', '🚀', '🌱', '❤️', '🧘',
-];
 
 const campo =
   'min-h-[44px] w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 text-sm text-neutral-100 outline-none focus:ring-2 focus:ring-blue-600';
 
-// Um emoji: sem letra nem número (o mesmo critério do servidor) e curto.
-const ehEmoji = (t: string) => !!t && [...t].length <= 10 && !/[\p{L}\p{N}]/u.test(t);
 
 export default function DialogoCategoria({
   inicial,
@@ -33,7 +24,6 @@ export default function DialogoCategoria({
 }) {
   const [nome, setNome] = useState(inicial?.name ?? '');
   const [emoji, setEmoji] = useState<string | null>(inicial?.emoji ?? null);
-  const [outro, setOutro] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const editando = !!inicial;
@@ -50,10 +40,6 @@ export default function DialogoCategoria({
     }
   }
 
-  const opcao = (ativo: boolean) =>
-    `grid h-10 w-10 place-items-center rounded-lg text-xl transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-      ativo ? 'bg-blue-600/30 ring-2 ring-blue-500' : 'hover:bg-neutral-800'
-    }`;
 
   return (
     <div className="fixed inset-0 z-40 grid place-items-center bg-black/60 p-4" onClick={onCancelar}>
@@ -88,50 +74,20 @@ export default function DialogoCategoria({
           />
         </div>
 
-        <div className="mt-4 text-xs text-neutral-400">Emoji</div>
-        <div className="mt-2 grid grid-cols-8 gap-1" role="radiogroup" aria-label="Emoji">
-          {SUGESTOES.map((e) => (
-            <button
-              key={e}
-              type="button"
-              role="radio"
-              aria-checked={emoji === e}
-              aria-label={e}
-              className={opcao(emoji === e)}
-              onClick={() => setEmoji(emoji === e ? null : e)}
-            >
-              {e}
-            </button>
-          ))}
-        </div>
-        <div className="mt-2 flex items-center gap-2">
-          <input
-            value={outro}
-            onChange={(e) => {
-              const v = e.target.value.trim();
-              setOutro(e.target.value);
-              if (ehEmoji(v)) setEmoji(v);
-            }}
-            placeholder="Outro: cole ou digite um emoji"
-            maxLength={16}
-            aria-label="Outro emoji"
-            className={campo}
-          />
+        <div className="mt-4 flex items-center justify-between">
+          <span className="text-xs text-neutral-400">Emoji</span>
           {emoji && (
-            <button
-              type="button"
-              className="min-h-[44px] shrink-0 rounded-lg px-3 text-sm text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
-              onClick={() => {
-                setEmoji(null);
-                setOutro('');
-              }}
-            >
+            <button type="button" className="min-h-[32px] rounded-lg px-2 text-xs text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200" onClick={() => setEmoji(null)}>
               Sem emoji
             </button>
           )}
         </div>
+        <div className="mt-2">
+          <Suspense fallback={<div className="h-[340px] rounded-lg bg-neutral-800/40" />}>
+            <SeletorEmoji onEscolher={setEmoji} />
+          </Suspense>
+        </div>
 
-        <p className="mt-3 text-xs text-neutral-500">No Anki, as questões dela ficam em Astroflix::{nome.trim().replace(/::/g, ':') || '…'}.</p>
         {erro && (
           <p role="alert" className="mt-2 text-sm text-amber-300">
             {erro}

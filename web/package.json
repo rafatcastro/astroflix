@@ -15,6 +15,7 @@
     "@tauri-apps/plugin-process": "2.4.0",
     "@tauri-apps/plugin-updater": "2.13.3",
     "dompurify": "3.2.6",
+    "emoji-picker-react": "^5.1.4",
     "lucide-react": "^1.84.0",
     "mammoth": "1.9.1",
     "marked": "15.0.12",

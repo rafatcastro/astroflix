@@ -596,11 +596,7 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
 
   return (
     <section className="mb-8">
-      <h2 className="mb-1 text-sm font-semibold text-neutral-300">Armazenamento</h2>
-      <p className="mb-3 text-sm text-neutral-500">
-        O que você baixar do Drive e do Telegram vai para a pasta Downloads, uma pasta por curso, com os nomes originais. O que sair de lá
-        volta a tocar pela internet.
-      </p>
+      <h2 className="mb-3 text-sm font-semibold text-neutral-300">Armazenamento</h2>
       <div className="divide-y divide-neutral-800 rounded-lg bg-neutral-900">
       {data?.cache && (
         <div className="px-3 py-2 text-sm">
@@ -632,9 +628,6 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
               </button>
             </div>
           </div>
-          <p className="mt-1 text-xs text-neutral-500">
-            Guarda só as aulas que precisam ser convertidas para tocar; as outras vêm direto da origem. Saem quando você conclui a aula ou depois de 24 h sem abrir.
-          </p>
         </div>
       )}
 
