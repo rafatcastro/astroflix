@@ -165,8 +165,15 @@ export default function Categorias() {
         <div className="mt-4 rounded-xl border border-neutral-800 px-6 py-12 text-center">
           <h2 className="text-lg font-medium text-neutral-200">Comece por uma categoria</h2>
           <p className="mx-auto mt-1 max-w-sm text-sm text-neutral-400">
-            Uma pós, um concurso, um idioma. Dentro dela você adiciona os cursos, os PDFs e as questões.
+            Crie uma categoria para agrupar seu material: uma pós, um concurso, um idioma. Dentro dela ficam os cursos, os PDFs e as questões.
           </p>
+          <button
+            type="button"
+            onClick={() => setCriando(true)}
+            className="mt-5 inline-flex h-11 items-center gap-1.5 rounded-lg bg-white px-4 text-sm font-medium text-neutral-900 hover:bg-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            <Plus size={18} /> Criar categoria
+          </button>
         </div>
       )}
 

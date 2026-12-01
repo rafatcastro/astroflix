@@ -122,9 +122,26 @@ export default function Course() {
   }, [carregando, qc]);
 
   useEffect(() => {
-    // Cada re-escaneio do Drive/Telegram percorre a origem inteira pela rede (cota, flood); lá ele é
-    // só manual, pelo menu.
-    if (!source || source !== 'local') return;
+    // Cada re-escaneio do Drive/Telegram percorre a origem inteira pela rede (cota, flood):
+    // lá ele roda ao abrir o curso no máximo a cada 6 h (o "Re-escanear" manual saiu do menu).
+    if (!source) return;
+    if (source !== 'local') {
+      const chave = `rescan.${id}`;
+      const ultimo = Number(localStorage.getItem(chave) ?? 0);
+      if (Date.now() - ultimo < 6 * 3600_000) return;
+      try {
+        localStorage.setItem(chave, String(Date.now()));
+      } catch {
+        /* modo privado */
+      }
+      void api.rescan(id).then(
+        (res) => {
+          if (!('status' in res) && (res.added || res.missing || res.relinked)) qc.invalidateQueries({ queryKey: ['course', id] });
+        },
+        () => undefined,
+      );
+      return;
+    }
     let cancelled = false;
     api
       .rescan(id)
@@ -476,11 +493,6 @@ export default function Course() {
       </div>
 
       <h1 className="mt-4 text-2xl font-semibold tracking-tight text-balance sm:text-3xl">{data.title}</h1>
-      {data.source !== 'local' && (
-        <span className="mt-2 inline-block rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300">
-          {data.source === 'drive' ? 'Google Drive' : 'Telegram'}
-        </span>
-      )}
 
       {data.deLink && (
         <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
@@ -671,6 +683,7 @@ export default function Course() {
           <BotaoBaixarCurso
             baixando={!!downloads?.itens.some((e) => e.courseId === data.id && e.ativo)}
             tudoBaixado={data.source !== 'local' && !!data.download && data.download.total > 0 && data.download.baixadas >= data.download.total}
+            parte={data.source !== 'local' && data.download ? data.download : null}
             onBaixar={() => setPedirBaixar((n) => n + 1)}
           />
         )}
@@ -849,8 +862,26 @@ function OrigemDoCurso({ source, deLink }: { source: 'local' | 'drive' | 'telegr
 }
 
 /** O "Baixar" do curso à mão, sem abrir o menu ⋯. */
-function BotaoBaixarCurso({ baixando, tudoBaixado, onBaixar }: { baixando: boolean; tudoBaixado: boolean; onBaixar: () => void }) {
-  const rotulo = baixando ? 'Baixando' : tudoBaixado ? 'Tudo baixado' : 'Baixar o curso';
+function BotaoBaixarCurso({
+  baixando,
+  tudoBaixado,
+  parte,
+  onBaixar,
+}: {
+  baixando: boolean;
+  tudoBaixado: boolean;
+  /** Quantas aulas já estão na pasta: em parte, o ícone fica azul e diz quantas. */
+  parte: { total: number; baixadas: number } | null;
+  onBaixar: () => void;
+}) {
+  const emParte = !tudoBaixado && !!parte && parte.baixadas > 0;
+  const rotulo = baixando
+    ? 'Baixando'
+    : tudoBaixado
+      ? 'Tudo baixado'
+      : emParte
+        ? `${parte!.baixadas} de ${parte!.total} aulas baixadas. Baixar o resto`
+        : 'Não baixado. Baixar o curso';
   return (
     <button
       type="button"
@@ -858,7 +889,7 @@ function BotaoBaixarCurso({ baixando, tudoBaixado, onBaixar }: { baixando: boole
       disabled={baixando || tudoBaixado}
       aria-label={rotulo}
       title={rotulo}
-      className={`${quadrado} hover:bg-neutral-800 hover:text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:hover:bg-neutral-900 ${tudoBaixado ? 'text-green-400 disabled:hover:text-green-400' : ''}`}
+      className={`${quadrado} hover:bg-neutral-800 hover:text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:hover:bg-neutral-900 ${tudoBaixado ? 'text-green-400 disabled:hover:text-green-400' : emParte ? 'text-blue-400' : ''}`}
     >
       {baixando ? (
         <LoaderCircle size={18} aria-hidden className="animate-spin motion-reduce:animate-none" />

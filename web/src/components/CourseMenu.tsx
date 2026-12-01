@@ -9,7 +9,6 @@ import { escolherPasta } from '../lib/desktop';
 import RepointModal from './RepointModal';
 import ConfirmDialog from './ConfirmDialog';
 import TextField from './TextField';
-import { mensagemErroTelegram } from '../api/telegramTextos';
 
 type Flow =
   | null
@@ -228,30 +227,7 @@ export default function CourseMenu({
     }
   };
 
-  const doRescan = async () => {
-    close();
-    // Num grupo grande a leitura leva alguns segundos: avisa que começou.
-    if (remoto) onNotice(doCurso('re-escaneando: lendo a origem, montando os módulos e organizando os arquivos baixados…'));
-    try {
-      const res = await api.rescan(course.id);
-      if ('status' in res) return onNotice(doCurso('pasta indisponível — se ela mudou de lugar, re-aponte pelo menu.'));
-      invalidate();
-      const novas = course.source === 'telegram' ? `+${res.added} novos (vídeos e fotos)` : `+${res.added} novas`;
-      const partes = [
-        res.added || res.missing ? `${novas}, ${res.missing} faltando` : null,
-        res.structureChanged ? 'módulos reorganizados' : null,
-        res.movidos ? `${res.movidos} arquivo${res.movidos === 1 ? '' : 's'} movido${res.movidos === 1 ? '' : 's'} para as pastas dos módulos` : null,
-      ].filter(Boolean);
-      onNotice(partes.length ? doCurso(`atualizado: ${partes.join('; ')}.`) : doCurso('nada mudou.'));
-    } catch (e) {
-      if (course.source === 'telegram' && e instanceof Error) return onNotice(doCurso(mensagemErroTelegram(e.message, (e as { esperaSeg?: number }).esperaSeg)));
-      onNotice(
-        e instanceof Error && e.message === 'carregando'
-          ? 'A pasta ainda está sendo lida. Espere terminar e tente de novo.'
-          : 'Falha ao re-escanear. Tente novamente.',
-      );
-    }
-  };
+
 
   // O curso inteiro para a pasta do curso (drive/baixar.ts); o progresso aparece no painel de downloads.
   const doBaixar = async () => {
@@ -451,9 +427,6 @@ export default function CourseMenu({
             {course.pastaConectada && (
               <button type="button" className={item} onClick={() => setFlow('confirmDesconectar')}>Desconectar pasta</button>
             )}
-            <button type="button" className={item} onClick={doRescan}>
-              {course.source === 'telegram' ? 'Re-escanear (vídeos e fotos)' : 'Re-escanear'}
-            </button>
             {/* Módulos, ordem, nomes e descrições das aulas (MapearCurso, na página do curso).
                 Só no Telegram: o canal não tem pastas; o local e o Drive seguem as deles. O
                 "por texto" (o Claude Code monta a partir do índice) fica dentro da tela. */}
