@@ -15,7 +15,7 @@ import ApagarCategoria from '../components/ApagarCategoria';
 import Banner from '../components/Banner';
 import PainelDownloads from '../components/PainelDownloads';
 import { ArrowLeft, Info } from '../components/icons';
-import { Monitor, Moon, Sun } from 'lucide-react';
+import { Monitor, Moon, RefreshCw, Sun, X } from 'lucide-react';
 
 const plural = (n: number) => (n === 1 ? '' : 's');
 
@@ -132,35 +132,38 @@ function SecaoConta({ onNotice }: { onNotice: (m: string) => void }) {
   return (
     <section className="mb-8">
       <h2 className="mb-3 text-sm font-semibold text-neutral-300">Conta</h2>
-      <div className="space-y-1 rounded-lg bg-neutral-900 px-3 py-3 text-sm">
-        <div className="text-neutral-100">{conta.email ?? 'Conta Google'}</div>
-        <div className="text-neutral-400">
-          {n?.sincronizando ? 'Sincronizando…' : quando ? `Sincronizado em ${quando}` : 'Ainda não sincronizou nesta abertura'}
-          {n && n.pendentes > 0 ? ` · ${n.pendentes} alteração${n.pendentes === 1 ? '' : 'ões'} esperando` : ''}
+      <Conexoes onNotice={onNotice}>
+        <div className="flex items-center gap-3 px-3 py-3 text-sm">
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="truncate text-neutral-100">{conta.email ?? 'Conta Google'}</div>
+            <div className="text-neutral-400">
+              {n?.sincronizando ? 'Sincronizando…' : quando ? `Sincronizado em ${quando}` : 'Ainda não sincronizou nesta abertura'}
+              {n && n.pendentes > 0 ? ` · ${n.pendentes} alteração${n.pendentes === 1 ? '' : 'ões'} esperando` : ''}
+            </div>
+            {n?.erro && <div className="text-amber-200">{ERRO_NUVEM[n.erro]}</div>}
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirmarSaida(true)}
+            disabled={ocupado}
+            aria-label="Sair da conta"
+            title="Sair da conta"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded text-neutral-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40 hover:text-red-400"
+          >
+            <X size={18} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={() => void sincronizar()}
+            disabled={ocupado}
+            aria-label="Sincronizar agora"
+            title="Sincronizar agora"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded text-neutral-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40 hover:text-neutral-100"
+          >
+            <RefreshCw size={18} aria-hidden className={ocupado || n?.sincronizando ? 'animate-spin motion-reduce:animate-none' : ''} />
+          </button>
         </div>
-        {n?.erro && <div className="text-amber-200">{ERRO_NUVEM[n.erro]}</div>}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => void sincronizar()}
-          disabled={ocupado}
-          className="min-h-[44px] rounded-lg bg-neutral-800 px-3 text-sm text-neutral-200 hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40"
-        >
-          Sincronizar agora
-        </button>
-        <button
-          type="button"
-          onClick={() => setConfirmarSaida(true)}
-          disabled={ocupado}
-          className="min-h-[44px] rounded-lg px-3 text-sm text-neutral-400 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40"
-        >
-          Sair
-        </button>
-      </div>
-      <div className="mt-3">
-        <Conexoes onNotice={onNotice} />
-      </div>
+      </Conexoes>
       {confirmarSaida && (
         <ConfirmDialog
           title="Sair da conta?"
@@ -483,9 +486,11 @@ function LinhaObsidian() {
   );
 }
 
-function Conexoes({ onNotice }: { onNotice: (m: string) => void }) {
+/** As linhas da Conta num cartão só; `children` (a própria conta, com sair e sincronizar) vem primeiro. */
+function Conexoes({ onNotice, children }: { onNotice: (m: string) => void; children?: ReactNode }) {
   return (
     <div className="divide-y divide-neutral-800 rounded-lg bg-neutral-900">
+      {children}
       <LinhaDrive onNotice={onNotice} />
       <LinhaTelegram onNotice={onNotice} />
       <LinhaAnki />
@@ -675,9 +680,11 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
                 <button
                   type="button"
                   onClick={() => setRemovendo({ courseId: c.courseId, titulo: c.titulo })}
-                  className="min-h-[44px] rounded px-2 text-neutral-400 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  aria-label={`Remover o download de ${c.titulo}`}
+                  title="Remover download"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded text-neutral-400 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
-                  Remover…
+                  <X size={18} aria-hidden />
                 </button>
               </div>
             </div>
@@ -688,7 +695,7 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
               onClick={() => setLimpando(true)}
               className="min-h-[44px] rounded px-3 text-sm text-neutral-400 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
-              Limpar tudo…
+              Limpar tudo
             </button>
           </div>
         </>
@@ -852,9 +859,11 @@ export default function Settings() {
                 <button
                   type="button"
                   onClick={() => setApagando(c)}
-                  className="min-h-[44px] shrink-0 rounded px-3 text-neutral-400 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  aria-label={`Apagar a categoria ${c.name}`}
+                  title="Apagar categoria"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded text-neutral-400 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
-                  Apagar…
+                  <X size={18} aria-hidden />
                 </button>
               </div>
             ))}
