@@ -77,6 +77,7 @@ pnpm build:servidor        # só web → extension → gerar-bundled → tipos d
 pnpm build:binario         # executável único (Node SEA, ~110 MB) para esta máquina; precisa do build:servidor
 pnpm run repo              # audita onde o nome do repositório GitHub aparece (o `pnpm repo` puro é um comando do próprio pnpm)
 pnpm run repo dono/repo    # troca o repositório em package.json, README.md e tauri.conf.json
+pnpm run schema            # aplica supabase/schema.sql (senha do banco em .env.local: SUPABASE_DB_PASSWORD)
 ```
 
 **Não há script separado de typecheck nem de lint.** O `tsc --noEmit` roda dentro do `build` de

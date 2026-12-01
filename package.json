@@ -31,7 +31,8 @@
     "build": "node scripts/build.mjs",
     "build:servidor": "pnpm --filter web build && pnpm --filter extension build && node scripts/gerar-bundled.mjs && pnpm --filter server build && node scripts/empacotar.mjs",
     "build:binario": "node scripts/build-binario.mjs",
-    "repo": "node scripts/definir-repo.mjs"
+    "repo": "node scripts/definir-repo.mjs",
+    "schema": "node scripts/aplicar-schema.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",
