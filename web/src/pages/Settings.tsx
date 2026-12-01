@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { cliqueFora, escolherPasta } from '../lib/desktop';
+import { cliqueFora } from '../lib/desktop';
 import { api, type Collection } from '../api/client';
 import { useCollections, useConexaoDrive } from '../api/hooks';
-import { CONFIG_PADRAO, lerConfig, salvarConfig, type ConfigPomodoro } from '../lib/pomodoro';
+import { CONFIG_PADRAO, lerConfig, salvarConfig, usePomodoro, type ConfigPomodoro } from '../lib/pomodoro';
 import { getPref, setPref } from '../lib/prefs';
 import { aplicarTema, temaSalvo, type Tema } from '../lib/tema';
 import { formatBytes } from '../lib/format';
 import TelegramLinkModal from '../components/TelegramLinkModal';
 import TextField from '../components/TextField';
 import ConfirmDialog from '../components/ConfirmDialog';
+import ApagarCategoria from '../components/ApagarCategoria';
 import Banner from '../components/Banner';
 import PainelDownloads from '../components/PainelDownloads';
 import { ArrowLeft } from '../components/icons';
@@ -31,49 +32,85 @@ const ERRO_NUVEM: Record<string, string> = {
 // Conta e nuvem: quem está usando, quando sincronizou e o que ainda falta subir.
 
 // Os tempos valem a partir da próxima fase: a que está correndo termina como começou.
-const CAMPOS_POMODORO: { chave: keyof ConfigPomodoro; rotulo: string; min: number; max: number }[] = [
+const CAMPOS_POMODORO: { chave: 'foco' | 'pausa' | 'pausaLonga' | 'aCada'; rotulo: string; min: number; max: number }[] = [
   { chave: 'foco', rotulo: 'Foco (minutos)', min: 1, max: 240 },
   { chave: 'pausa', rotulo: 'Pausa (minutos)', min: 1, max: 60 },
   { chave: 'pausaLonga', rotulo: 'Pausa longa (minutos)', min: 1, max: 120 },
   { chave: 'aCada', rotulo: 'Pausa longa a cada (focos)', min: 1, max: 12 },
 ];
 
+/** Liga/desliga com cara de switch (o checkbox puro some no fundo escuro). */
+function Interruptor({ ligado, onMudar, rotulo, desabilitado }: { ligado: boolean; onMudar: (v: boolean) => void; rotulo: string; desabilitado?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={ligado}
+      aria-label={rotulo}
+      disabled={desabilitado}
+      onClick={() => onMudar(!ligado)}
+      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40 motion-reduce:transition-none ${ligado ? 'bg-blue-600' : 'bg-neutral-700'}`}
+    >
+      <span
+        aria-hidden
+        className={`inline-block h-5 w-5 rounded-full bg-white transition-transform motion-reduce:transition-none ${ligado ? 'translate-x-[22px]' : 'translate-x-0.5'}`}
+      />
+    </button>
+  );
+}
+
 function SecaoPomodoro() {
+  const p = usePomodoro();
   const [cfg, setCfg] = useState<ConfigPomodoro>(lerConfig);
-  const mudar = (chave: keyof ConfigPomodoro, v: number, min: number, max: number) => {
-    const n = { ...cfg, [chave]: Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : CONFIG_PADRAO[chave] };
+  const mudar = (chave: (typeof CAMPOS_POMODORO)[number]['chave'], v: number, min: number, max: number) => {
+    // Relê o salvo: o `ativo` é do switch, e uma cópia velha dele não pode voltar.
+    const n = { ...lerConfig(), [chave]: Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : CONFIG_PADRAO[chave] };
     setCfg(n);
     salvarConfig(n);
   };
   return (
     <section className="mb-8">
-      <h2 className="mb-1 text-sm font-semibold text-neutral-300">Pomodoro</h2>
-      <p className="mb-3 text-sm text-neutral-500">Inicie pela tela principal. Na pausa, o vídeo fica parado até ela acabar ou ser pulada.</p>
-      <div className="space-y-2">
-        {CAMPOS_POMODORO.map((c) => (
-          <label key={c.chave} className="flex items-center justify-between rounded-lg bg-neutral-900 px-3 py-2 text-sm">
-            {c.rotulo}
-            <TextField
-              type="number"
-              min={c.min}
-              max={c.max}
-              value={cfg[c.chave]}
-              onChange={(e) => mudar(c.chave, Number(e.target.value), c.min, c.max)}
-              className="w-20 text-right"
-            />
-          </label>
-        ))}
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-neutral-300">Pomodoro</h2>
+        <Interruptor ligado={p.ativo} onMudar={p.definirAtivo} rotulo="Usar pomodoro" />
       </div>
+      {p.ativo && (
+        <>
+          <p className="mb-3 mt-1 text-sm text-neutral-500">Inicie pela tela principal. Na pausa, o vídeo fica parado até ela acabar ou ser pulada.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {CAMPOS_POMODORO.map((c) => (
+              <label key={c.chave} className="flex flex-col gap-1.5 rounded-lg bg-neutral-900 px-3 py-2.5 text-sm text-neutral-300">
+                {c.rotulo}
+                <TextField
+                  type="number"
+                  min={c.min}
+                  max={c.max}
+                  value={cfg[c.chave]}
+                  onChange={(e) => mudar(c.chave, Number(e.target.value), c.min, c.max)}
+                  className="w-full"
+                />
+              </label>
+            ))}
+          </div>
+        </>
+      )}
     </section>
   );
 }
 
-function SecaoConta() {
+function SecaoConta({ onNotice }: { onNotice: (m: string) => void }) {
   const qc = useQueryClient();
   const { data: conta } = useQuery({ queryKey: ['conta'], queryFn: api.conta, refetchInterval: 15_000 });
   const [ocupado, setOcupado] = useState(false);
   const [confirmarSaida, setConfirmarSaida] = useState(false);
-  if (!conta?.configurada || !conta.entrou) return null;
+  // Sem conta (build sem Supabase), as conexões aparecem sozinhas.
+  if (!conta?.configurada || !conta.entrou)
+    return (
+      <section className="mb-8">
+        <h2 className="mb-3 text-sm font-semibold text-neutral-300">Conexões</h2>
+        <Conexoes onNotice={onNotice} />
+      </section>
+    );
   const n = conta.nuvem;
 
   const sincronizar = async () => {
@@ -122,6 +159,9 @@ function SecaoConta() {
           Sair
         </button>
       </div>
+      <div className="mt-3">
+        <Conexoes onNotice={onNotice} />
+      </div>
       {confirmarSaida && (
         <ConfirmDialog
           title="Sair da conta?"
@@ -135,44 +175,131 @@ function SecaoConta() {
   );
 }
 
-function SecaoAnki() {
+const botaoLinha =
+  'min-h-[44px] shrink-0 rounded px-3 text-neutral-400 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40';
+
+/** Uma conexão da Conta: o nome à esquerda, o estado e as ações à direita, e o que mais ela tiver embaixo. */
+function Linha({ nome, estado, acoes, children, id, refLinha }: { nome: string; estado: ReactNode; acoes?: ReactNode; children?: ReactNode; id?: string; refLinha?: Ref<HTMLDivElement> }) {
+  return (
+    <div id={id} ref={refLinha} className="scroll-mt-6 px-3 py-1.5 text-sm">
+      <div className="flex min-h-[44px] flex-wrap items-center gap-x-3">
+        <span className="w-28 shrink-0 font-medium text-neutral-200">{nome}</span>
+        <span className="min-w-0 flex-1 truncate">{estado}</span>
+        {acoes && <div className="flex shrink-0 items-center gap-1">{acoes}</div>}
+      </div>
+      {children && <div className="pb-2 sm:pl-[7.75rem]">{children}</div>}
+    </div>
+  );
+}
+
+// O Drive vem do login (o escopo é pedido junto): não há o que desconectar aqui.
+// Quem desmarcou o Drive ao entrar conecta por aqui ou pelos menus de importar.
+function LinhaDrive({ onNotice }: { onNotice: (m: string) => void }) {
+  const { data: status } = useQuery({ queryKey: ['driveStatus'], queryFn: api.driveStatus });
+  const conexao = useConexaoDrive();
+  return (
+    <Linha
+      nome="Google Drive"
+      estado={
+        status?.conectado ? (
+          <span className="text-green-400">{status.email ? `Conectado como ${status.email}` : 'Conectado'}</span>
+        ) : (
+          <span className="text-neutral-400">{status ? 'Não conectado' : 'Carregando…'}</span>
+        )
+      }
+      acoes={
+        status && !status.conectado ? (
+          <button
+            type="button"
+            disabled={conexao.conectando}
+            onClick={() => void conexao.conectar().then((ok) => onNotice(ok ? 'Google Drive conectado.' : 'A autorização do Google não foi concluída.'))}
+            className={botaoLinha}
+          >
+            {conexao.conectando ? 'Esperando o Google…' : 'Conectar'}
+          </button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+function LinhaTelegram({ onNotice }: { onNotice: (m: string) => void }) {
+  const qc = useQueryClient();
+  const { data: status } = useQuery({ queryKey: ['telegramStatus'], queryFn: api.telegramStatus });
+  const [conectando, setConectando] = useState(false);
+  const desconectar = async () => {
+    try {
+      await api.telegramDesconectar();
+      void qc.invalidateQueries({ queryKey: ['telegramStatus'] });
+      onNotice('Telegram desconectado. A sessão do Astroflix foi encerrada também no Telegram.');
+    } catch {
+      onNotice('Falha ao desconectar. Tente novamente.');
+    }
+  };
+  return (
+    <Linha
+      nome="Telegram"
+      estado={
+        status?.conectado ? (
+          <span className="text-green-400">{status.usuario ? `Conectado como ${status.usuario}` : 'Conectado'}</span>
+        ) : (
+          <span className="text-neutral-400">{status ? 'Não conectado' : 'Carregando…'}</span>
+        )
+      }
+      acoes={
+        status?.conectado ? (
+          <button type="button" onClick={() => void desconectar()} className={`${botaoLinha} hover:text-red-400`}>
+            Desconectar
+          </button>
+        ) : status ? (
+          <button type="button" onClick={() => setConectando(true)} className={botaoLinha}>
+            Conectar
+          </button>
+        ) : undefined
+      }
+    >
+      {conectando && <TelegramLinkModal soLogin onClose={() => setConectando(false)} onConectado={() => onNotice('Telegram conectado.')} />}
+    </Linha>
+  );
+}
+
+// O Anki funciona pelo AnkiConnect (localhost). Os flashcards funcionam sem ele:
+// o card espera e vai quando o Anki abrir.
+function LinhaAnki() {
   const { hash } = useLocation();
-  const ref = useRef<HTMLElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const { data, refetch, isFetching } = useQuery({ queryKey: ['ankiStatus'], queryFn: api.ankiStatus, refetchOnWindowFocus: true });
   // Vindo do aviso "Como conectar" (/settings#anki): leva direto para cá.
   useEffect(() => {
     if (hash === '#anki') ref.current?.scrollIntoView({ block: 'start' });
   }, [hash]);
-
   const estado = !data
     ? 'Verificando…'
     : data.estado === 'conectado'
-      ? 'Conectado ao Anki'
+      ? 'Conectado'
       : data.estado === 'fechado'
-        ? 'O Anki não respondeu (fechado ou sem o AnkiConnect)'
-        : 'O Anki respondeu com erro';
+        ? 'Não respondeu (fechado ou sem o AnkiConnect)'
+        : 'Respondeu com erro';
   return (
-    <section id="anki" ref={ref} className="mb-8 scroll-mt-6">
-      <h2 className="mb-3 text-sm font-semibold text-neutral-300">Anki</h2>
-      <div className="flex items-center justify-between gap-3 rounded-lg bg-neutral-900 px-3 py-2 text-sm">
-        <span className={data?.estado === 'conectado' ? 'text-green-400' : 'text-neutral-300'}>
+    <Linha
+      id="anki"
+      refLinha={ref}
+      nome="Anki"
+      estado={
+        <span className={data?.estado === 'conectado' ? 'text-green-400' : 'text-neutral-400'}>
           {estado}
           {data && data.pendentes > 0 ? ` · ${data.pendentes} card${plural(data.pendentes)} esperando` : ''}
         </span>
-        <button
-          type="button"
-          onClick={() => void refetch()}
-          disabled={isFetching}
-          className="min-h-[44px] shrink-0 rounded px-3 text-neutral-400 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40"
-        >
+      }
+      acoes={
+        <button type="button" onClick={() => void refetch()} disabled={isFetching} className={botaoLinha}>
           Testar de novo
         </button>
-      </div>
-      <details className="mt-2 rounded-lg bg-neutral-900 px-3 py-2 text-sm" open={data?.estado === 'fechado'}>
-        <summary className="min-h-[44px] cursor-pointer py-2 text-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
-          Como conectar
-        </summary>
-        <ol className="list-decimal space-y-1.5 pb-2 pl-5 text-neutral-400">
+      }
+    >
+      <details className="text-neutral-400" open={data?.estado === 'fechado'}>
+        <summary className="cursor-pointer py-1 hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">Como conectar</summary>
+        <ol className="list-decimal space-y-1.5 py-1 pl-5">
           <li>
             Instale o{' '}
             <a href="https://apps.ankiweb.net" onClick={(e) => cliqueFora(e, 'https://apps.ankiweb.net')} className="underline hover:text-neutral-200">
@@ -184,14 +311,15 @@ function SecaoAnki() {
             No Anki, vá em <strong className="text-neutral-300">Ferramentas → Complementos → Obter complementos</strong> e cole o código{' '}
             <code className="text-neutral-200">2055492159</code> (AnkiConnect). Reinicie o Anki.
           </li>
-          <li>Deixe o Anki aberto enquanto estuda. Os cards entram no baralho Astroflix::Cursos e sincronizam com o AnkiWeb.</li>
+          <li>Deixe o Anki aberto enquanto estuda. Os cards entram no baralho Astroflix e sincronizam com o AnkiWeb.</li>
         </ol>
       </details>
-    </section>
+    </Linha>
   );
 }
 
-function SecaoObsidian() {
+// A lista de revisão vira tarefas do plugin Tasks no Obsidian, em ida e volta.
+function LinhaObsidian() {
   const qc = useQueryClient();
   const { data, refetch, isFetching } = useQuery({ queryKey: ['obsidian'], queryFn: api.obsidian, refetchOnWindowFocus: true });
   const [nota, setNota] = useState<string | null>(null);
@@ -214,205 +342,99 @@ function SecaoObsidian() {
       : !cfg?.ativo
         ? 'Desligado'
         : data.erro === 'fechado' || !data.aberto
-          ? 'O Obsidian está fechado: sincroniza quando ele abrir'
+          ? 'Fechado: sincroniza quando ele abrir'
           : data.erro === 'falhou'
             ? `Falhou: ${data.mensagem ?? 'erro da CLI'}`
             : data.ultima
               ? `Sincronizado às ${new Date(data.ultima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
               : 'Ligado';
   const ok = !!cfg?.ativo && data?.aberto && !data.erro && !!data.ultima;
-  const botao = 'min-h-[44px] shrink-0 rounded px-3 text-neutral-400 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40';
   return (
-    <section className="mb-8">
-      <h2 className="mb-1 text-sm font-semibold text-neutral-300">Obsidian</h2>
-      <p className="mb-3 text-sm text-neutral-400">
-        A lista de revisão vira tarefas do plugin Tasks, uma por módulo, com data final: ontem vence hoje, a semana passada no
-        domingo e o mês passado no fim do mês. Marcar de um lado marca do outro.
-      </p>
-      <div className="space-y-2 rounded-lg bg-neutral-900 px-3 py-2 text-sm">
-        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3">
-          <span className="text-neutral-200">Mandar a revisão para o Obsidian</span>
-          <input
-            type="checkbox"
-            checked={!!cfg?.ativo}
-            disabled={!data?.temCli}
-            onChange={(e) => void salvar({ ativo: e.target.checked, cofre: cfg?.cofre ?? data?.cofres?.[0]?.nome ?? null })}
-            className="h-4 w-4 accent-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-          />
-        </label>
-        {cfg?.ativo && (
-          <>
-            {!!data?.cofres?.length && (
-              <label className="flex min-h-[44px] items-center justify-between gap-3">
-                <span className="text-neutral-300">Cofre</span>
-                <select
-                  value={cfg.cofre ?? ''}
-                  onChange={(e) => void salvar({ cofre: e.target.value || null })}
-                  className="min-h-[36px] rounded bg-neutral-800 px-2 text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                >
-                  {data.cofres.map((c) => (
-                    <option key={c.nome} value={c.nome} title={c.caminho}>
-                      {c.nome}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="flex min-h-[44px] items-center justify-between gap-3">
-              <span className="text-neutral-300">Nota</span>
-              <input
-                value={nota ?? cfg.nota}
-                onChange={(e) => setNota(e.target.value)}
-                onBlur={() => nota !== null && nota !== cfg.nota && void salvar({ nota }).then(() => setNota(null))}
-                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-                className="min-h-[36px] w-64 rounded bg-neutral-800 px-2 text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              />
-            </label>
-          </>
-        )}
-        <div className="flex items-center justify-between gap-3 border-t border-neutral-800 pt-2">
-          <span className={ok ? 'text-green-400' : 'text-neutral-300'}>{estado}</span>
+    <Linha
+      nome="Obsidian"
+      estado={<span className={ok ? 'text-green-400' : 'text-neutral-400'}>{estado}</span>}
+      acoes={
+        <>
           {cfg?.ativo && (
-            <button
-              type="button"
-              disabled={isFetching}
-              onClick={() => void api.sincronizarObsidian().then(() => refetch(), () => setFalha('Não deu para sincronizar.'))}
-              className={botao}
-            >
+            <button type="button" disabled={isFetching} onClick={() => void api.sincronizarObsidian().then(() => refetch(), () => setFalha('Não deu para sincronizar.'))} className={botaoLinha}>
               Sincronizar agora
             </button>
           )}
+          <Interruptor
+            ligado={!!cfg?.ativo}
+            desabilitado={!data?.temCli}
+            rotulo="Mandar a revisão para o Obsidian"
+            onMudar={(v) => void salvar({ ativo: v, cofre: cfg?.cofre ?? data?.cofres?.[0]?.nome ?? null })}
+          />
+        </>
+      }
+    >
+      {cfg?.ativo && (
+        <div className="flex flex-wrap gap-3 text-neutral-300">
+          {!!data?.cofres?.length && (
+            <label className="flex items-center gap-2">
+              Cofre
+              <select
+                value={cfg.cofre ?? ''}
+                onChange={(e) => void salvar({ cofre: e.target.value || null })}
+                className="min-h-[36px] rounded bg-neutral-800 px-2 text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                {data.cofres.map((c) => (
+                  <option key={c.nome} value={c.nome} title={c.caminho}>
+                    {c.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="flex items-center gap-2">
+            Nota
+            <input
+              value={nota ?? cfg.nota}
+              onChange={(e) => setNota(e.target.value)}
+              onBlur={() => nota !== null && nota !== cfg.nota && void salvar({ nota }).then(() => setNota(null))}
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+              className="min-h-[36px] w-56 rounded bg-neutral-800 px-2 text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            />
+          </label>
         </div>
-        {falha && <p className="pb-1 text-red-400">{falha}</p>}
-      </div>
+      )}
       {data && !data.temCli && (
-        <p className="mt-2 text-sm text-neutral-400">
-          No Obsidian, ligue a CLI em <strong className="text-neutral-300">Configurações → Geral → Interface de linha de comando</strong>, instale
-          o plugin <strong className="text-neutral-300">Tasks</strong> e volte aqui.
+        <p className="text-neutral-400">
+          No Obsidian, ligue a CLI em <strong className="text-neutral-300">Configurações → Geral → Interface de linha de comando</strong>, instale o plugin{' '}
+          <strong className="text-neutral-300">Tasks</strong> e volte aqui.
         </p>
       )}
-    </section>
-  );
-}
-
-function SecaoDrive({ onNotice }: { onNotice: (m: string) => void }) {
-  const qc = useQueryClient();
-  const { data: status } = useQuery({ queryKey: ['driveStatus'], queryFn: api.driveStatus });
-  const conexao = useConexaoDrive();
-
-  const desconectar = async () => {
-    try {
-      await api.driveDesconectar();
-      qc.invalidateQueries({ queryKey: ['driveStatus'] });
-      onNotice('Conta do Google desconectada.');
-    } catch {
-      onNotice('Falha ao desconectar. Tente novamente.');
-    }
-  };
-
-  return (
-    <section className="mb-8">
-      <h2 className="mb-3 text-sm font-semibold text-neutral-300">Google Drive</h2>
-      <div className="flex items-center justify-between rounded-lg bg-neutral-900 px-3 py-2 text-sm">
-        {status?.conectado ? (
-          <>
-            <span className="truncate">{status.email ? `Conectado como ${status.email}` : 'Conectado'}</span>
-            <button
-              type="button"
-              onClick={() => void desconectar()}
-              className="min-h-[44px] shrink-0 rounded px-3 text-neutral-400 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              Desconectar
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="py-2 text-neutral-400">{status ? 'Não conectado' : 'Carregando…'}</span>
-            {status && (
-              <button
-                type="button"
-                disabled={conexao.conectando}
-                onClick={() =>
-                  void conexao.conectar().then((ok) => onNotice(ok ? 'Google Drive conectado.' : 'A autorização do Google não foi concluída.'))
-                }
-                className="min-h-[44px] shrink-0 rounded-lg bg-blue-600 px-3 text-white hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40"
-              >
-                {conexao.conectando ? 'Esperando o Google…' : 'Conectar o Google Drive'}
-              </button>
-            )}
-          </>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function SecaoTelegram({ onNotice }: { onNotice: (m: string) => void }) {
-  const qc = useQueryClient();
-  const { data: status } = useQuery({ queryKey: ['telegramStatus'], queryFn: api.telegramStatus });
-  const [conectando, setConectando] = useState(false);
-  const atualizar = () => qc.invalidateQueries({ queryKey: ['telegramStatus'] });
-
-  const desconectar = async () => {
-    try {
-      await api.telegramDesconectar();
-      atualizar();
-      onNotice('Telegram desconectado. A sessão do Astroflix foi encerrada também no Telegram.');
-    } catch {
-      onNotice('Falha ao desconectar. Tente novamente.');
-    }
-  };
-
-  return (
-    <section className="mb-8">
-      <h2 className="mb-3 text-sm font-semibold text-neutral-300">Telegram</h2>
-      <div className="flex items-center justify-between rounded-lg bg-neutral-900 px-3 py-2 text-sm">
-        {status?.conectado ? (
-          <>
-            <span className="truncate">{status.usuario ? `Conectado como ${status.usuario}` : 'Conectado'}</span>
-            <button
-              type="button"
-              onClick={() => void desconectar()}
-              className="min-h-[44px] shrink-0 rounded px-3 text-neutral-400 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              Desconectar
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="py-2 text-neutral-400">{status ? 'Nenhuma conta conectada' : 'Carregando…'}</span>
-            {status && (
-              <button
-                type="button"
-                onClick={() => setConectando(true)}
-                className="min-h-[44px] shrink-0 rounded px-3 text-neutral-300 hover:text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              >
-                Conectar
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      {conectando && (
-        <TelegramLinkModal
-          soLogin
-          onClose={() => setConectando(false)}
-          onConectado={() => onNotice('Telegram conectado.')}
-        />
+      {!data?.temCli || cfg?.ativo ? null : (
+        <p className="text-neutral-500">A lista de revisão vira tarefas do plugin Tasks, uma por módulo, com data final. Marcar de um lado marca do outro.</p>
       )}
-    </section>
+      {falha && <p className="text-red-400">{falha}</p>}
+    </Linha>
+  );
+}
+
+function Conexoes({ onNotice }: { onNotice: (m: string) => void }) {
+  return (
+    <div className="divide-y divide-neutral-800 rounded-lg bg-neutral-900">
+      <LinhaDrive onNotice={onNotice} />
+      <LinhaTelegram onNotice={onNotice} />
+      <LinhaAnki />
+      <LinhaObsidian />
+    </div>
   );
 }
 
 // A extensão do Chrome manda a aula aberta (logado no site) para uma playlist
 // do app. Aqui fica o "Instalar", que grava a extensão numa pasta (com a chave
 // dentro, em astroflix.json, para ela conectar sozinha) e abre chrome://extensions
-// para a pessoa carregar (fora da loja, só por lá). A chave à mostra é só para quem
-// carregou a extensão de outra pasta.
+// para a pessoa carregar (fora da loja, só por lá). Não há chave para colar: a
+// extensão a lê da própria pasta, e quando o app está fechado ela tenta de novo.
 function SecaoExtensao({ onNotice }: { onNotice: (m: string) => void }) {
-  const { data } = useQuery({ queryKey: ['extensao'], queryFn: api.linksExtensao });
+  const { data } = useQuery({ queryKey: ['extensao'], queryFn: api.linksExtensao, refetchOnWindowFocus: true });
   const [instalando, setInstalando] = useState(false);
   const [passos, setPassos] = useState(false);
+  // Já conectou: não há nada a fazer aqui (o app regrava a extensão sozinho ao abrir).
+  if (!data || data.conectada || !data.disponivel) return null;
 
   const instalar = async () => {
     setInstalando(true);
@@ -424,62 +446,32 @@ function SecaoExtensao({ onNotice }: { onNotice: (m: string) => void }) {
     }
     setInstalando(false);
   };
-  const copiar = async () => {
-    if (!data) return;
-    try {
-      await navigator.clipboard.writeText(data.chave);
-      onNotice('Chave copiada.');
-    } catch {
-      onNotice('Não foi possível copiar; selecione a chave e copie.');
-    }
-  };
 
   return (
     <section className="mb-8">
       <h2 className="mb-1 text-sm font-semibold text-neutral-300">Extensão do navegador</h2>
       <p className="mb-3 text-sm text-neutral-400">
-        Abra a aula no Chrome, logado no site, e mande o vídeo para uma playlist daqui com um clique. O Astroflix baixa e
-        guarda o progresso.
+        Abra a aula no Chrome, logado no site, e mande o vídeo para uma playlist daqui com um clique. O Astroflix baixa e guarda o progresso.
       </p>
       <div className="space-y-2 rounded-lg bg-neutral-900 px-3 py-3 text-sm">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-neutral-400">{data?.instalada ? `Gravada em ${data.pasta}` : 'Ainda não instalada'}</span>
-          <button
-            type="button"
-            disabled={instalando || data?.disponivel === false}
-            onClick={() => void instalar()}
-            className="min-h-[44px] shrink-0 rounded px-3 text-neutral-300 hover:text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40"
-          >
-            {data?.instalada ? 'Atualizar a extensão' : 'Instalar a extensão'}
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={instalando}
+          onClick={() => void instalar()}
+          className="min-h-[44px] rounded-lg bg-blue-600 px-3 font-medium text-white hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40"
+        >
+          Conectar a extensão
+        </button>
         {passos && (
           <ol className="list-decimal space-y-1 pl-5 text-neutral-300">
             <li>No Chrome que abriu em chrome://extensions, ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li>
             <li>
-              Clique em <b>Carregar sem compactação</b> e escolha a pasta que abriu no Finder ({data?.pasta}). Se já estava
-              carregada, clique em ↻ nela.
+              Clique em <b>Carregar sem compactação</b> e escolha a pasta que abriu no Finder ({data.pasta}). Se já estava carregada, clique em ↻
+              nela.
             </li>
-            <li>Fixe o ícone do Astroflix na barra (o quebra-cabeça → alfinete).</li>
-            <li>Pronto: a extensão acha o app e conecta sozinha, sem chave.</li>
+            <li>Fixe o ícone do Astroflix na barra (o quebra-cabeça → alfinete). Ela acha o app e conecta sozinha.</li>
           </ol>
         )}
-        <details className="text-neutral-400">
-          <summary className="cursor-pointer select-none hover:text-neutral-200">Chave manual (extensão carregada de outra pasta)</summary>
-          <div className="mt-2 flex items-center gap-2">
-            <span className="shrink-0 text-neutral-400">Chave</span>
-            <code className="min-w-0 flex-1 select-all truncate rounded bg-neutral-950 px-2 py-1 font-mono text-xs text-neutral-200">
-              {data?.chave ?? '…'}
-            </code>
-            <button
-              type="button"
-              onClick={() => void copiar()}
-              className="min-h-[44px] shrink-0 rounded px-3 text-neutral-300 hover:text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              Copiar
-            </button>
-          </div>
-        </details>
       </div>
     </section>
   );
@@ -493,7 +485,6 @@ const LIMITES_DO_CACHE = [2, 5, 10, 20, 50, 100];
 function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['armazenamento'], queryFn: api.armazenamento });
-  const [trocando, setTrocando] = useState<string | null | undefined>(undefined);
   const [limpando, setLimpando] = useState(false);
   const [removendo, setRemovendo] = useState<{ courseId: string; titulo: string } | null>(null);
 
@@ -501,32 +492,6 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
     qc.invalidateQueries({ queryKey: ['armazenamento'] });
     qc.invalidateQueries({ queryKey: ['course'] });
     qc.invalidateQueries({ queryKey: ['downloads'] });
-  };
-  const ERROS: Record<string, string> = {
-    forbidden: 'Essa pasta fica fora das pastas que o app pode usar.',
-    'sem-permissao': 'O app não consegue gravar nessa pasta.',
-  };
-
-  const escolher = async () => {
-    let p: string | null;
-    try {
-      p = await escolherPasta('Escolha onde guardar as aulas baixadas');
-    } catch {
-      return onNotice('Não foi possível abrir o seletor de pastas.');
-    }
-    if (p && p !== data?.pasta) setTrocando(p);
-  };
-  const trocar = async () => {
-    const pasta = trocando;
-    setTrocando(undefined);
-    if (pasta === undefined) return;
-    try {
-      await api.trocarArmazenamento(pasta);
-      depois();
-      onNotice('Pasta de downloads trocada. Os próximos downloads vão para ela.');
-    } catch (e) {
-      onNotice(ERROS[(e as Error).message] ?? 'Não deu para trocar a pasta. Tente de novo.');
-    }
   };
   const limpar = async () => {
     setLimpando(false);
@@ -579,39 +544,11 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
     <section className="mb-8">
       <h2 className="mb-1 text-sm font-semibold text-neutral-300">Armazenamento</h2>
       <p className="mb-3 text-sm text-neutral-500">
-        O que você baixar do Drive e do Telegram vai para esta pasta, com os nomes originais. Pode abrir e levar os arquivos para onde
-        quiser: o que sair dela volta a tocar pela internet.
+        O que você baixar do Drive e do Telegram vai para a pasta Downloads, uma pasta por curso, com os nomes originais. O que sair de lá
+        volta a tocar pela internet.
       </p>
-      <div className="rounded-lg bg-neutral-900 px-3 py-2 text-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="truncate text-neutral-200" title={data?.pasta}>
-              {data?.pasta ?? 'Carregando…'}
-            </div>
-            {data && (
-              <div className="text-xs tabular-nums text-neutral-500">
-                {formatBytes(data.bytes)} baixados{data.livre != null ? ` · ${formatBytes(data.livre)} livres no disco` : ''}
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={botao} onClick={() => void api.abrirArmazenamento().catch(() => onNotice('Não deu para abrir a pasta.'))}>
-              Abrir pasta
-            </button>
-            <button type="button" className={botao} onClick={() => void escolher()}>
-              Trocar…
-            </button>
-            {data && !data.padrao && (
-              <button type="button" className={botao} onClick={() => setTrocando(null)}>
-                Usar a padrão
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
       {data?.cache && (
-        <div className="mt-2 rounded-lg bg-neutral-900 px-3 py-2 text-sm">
+        <div className="rounded-lg bg-neutral-900 px-3 py-2 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="text-neutral-200">Cache de aulas</div>
@@ -685,20 +622,6 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
         </div>
       )}
 
-      {trocando !== undefined && (
-        <ConfirmDialog
-          title="Trocar a pasta de downloads?"
-          message={
-            <>
-              Os próximos downloads vão para <b className="text-neutral-200">{trocando ?? 'a pasta padrão do app'}</b>. O que já foi baixado
-              fica onde está (pode mover ou apagar), e essas aulas passam a aparecer como não baixadas.
-            </>
-          }
-          confirmLabel="Trocar"
-          onConfirm={() => void trocar()}
-          onCancel={() => setTrocando(undefined)}
-        />
-      )}
       {limpando && (
         <ConfirmDialog
           title="Apagar todos os downloads?"
@@ -724,7 +647,6 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
 }
 
 export default function Settings() {
-  const qc = useQueryClient();
   const { data: info } = useQuery({ queryKey: ['info'], queryFn: api.getInfo });
   const [countdown, setCountdown] = useState<number>(() => getPref('player.countdownSeconds', 20));
   const [autoplay, setAutoplay] = useState<boolean>(() => getPref('player.autoplay', true));
@@ -741,19 +663,6 @@ export default function Settings() {
   const [apagando, setApagando] = useState<Collection | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const apagarCategoria = async () => {
-    const c = apagando;
-    setApagando(null);
-    if (!c) return;
-    try {
-      await api.deleteCollection(c.id);
-      void qc.invalidateQueries();
-      setNotice(`Categoria "${c.name}" apagada. O que estava nela foi para Sem categoria.`);
-    } catch {
-      setNotice('Não deu para apagar a categoria. Tente de novo.');
-    }
-  };
-
   return (
     <div className="mx-auto max-w-4xl px-6 py-8">
       <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-neutral-400 hover:text-neutral-200">
@@ -767,7 +676,7 @@ export default function Settings() {
         </div>
       )}
 
-      <SecaoConta />
+      <SecaoConta onNotice={setNotice} />
       <PainelDownloads />
       <SecaoPomodoro />
 
@@ -846,16 +755,12 @@ export default function Settings() {
       </section>
 
       <SecaoArmazenamento onNotice={setNotice} />
-      <SecaoDrive onNotice={setNotice} />
-      <SecaoAnki />
-      <SecaoObsidian />
-      <SecaoTelegram onNotice={setNotice} />
       <SecaoExtensao onNotice={setNotice} />
 
       <section className="mb-8">
         <h2 className="mb-1 text-sm font-semibold text-red-400">Apagar categoria</h2>
         <p className="mb-3 text-sm text-neutral-500">
-          Só a categoria some: os cursos, os PDFs e as questões dela vão para Sem categoria, com o progresso intacto.
+          Apaga a categoria e o que está nela: cursos, PDFs e flashcards. Os arquivos no seu computador e os downloads ficam.
         </p>
         {(categorias ?? []).length === 0 ? (
           <div className="text-sm text-neutral-600">Nenhuma categoria.</div>
@@ -881,14 +786,13 @@ export default function Settings() {
       </section>
 
       {apagando && (
-        <ConfirmDialog
-          title={`Apagar a categoria "${apagando.name}"?`}
-          message="Os cursos, os PDFs e as questões dela vão para Sem categoria. Não dá para desfazer."
-          confirmLabel="Apagar categoria"
-          danger
-          digitar="confirmar"
-          onConfirm={() => void apagarCategoria()}
-          onCancel={() => setApagando(null)}
+        <ApagarCategoria
+          categoria={apagando}
+          onFeito={(m) => {
+            setApagando(null);
+            setNotice(m);
+          }}
+          onCancelar={() => setApagando(null)}
         />
       )}
 

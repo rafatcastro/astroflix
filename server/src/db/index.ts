@@ -93,7 +93,7 @@ export function transaction(db: Db, fn: () => void): void {
 // Runner de migrações guardado por PRAGMA user_version. Para evoluir o schema,
 // acrescente um bloco `if (version < N)` novo — nunca edite o SCHEMA_V1 no lugar,
 // senão os bancos já existentes ficam para trás.
-const ULTIMA_VERSAO = 18;
+const ULTIMA_VERSAO = 19;
 
 // `ate` existe para os testes montarem um banco parado numa versão antiga de
 // verdade; o app sempre migra até a última.
@@ -600,6 +600,56 @@ export function migrate(db: Db, ate: number = ULTIMA_VERSAO): void {
                 INSERT INTO nuvem_fila (tabela, chave) VALUES ('revisao', NEW.id); END;
       `);
       pragma(db, 'user_version = 18');
+    });
+  }
+  if (version < 19 && ate >= 19) {
+    // Acabou o "Sem categoria": tudo mora numa categoria, e apagar a categoria apaga
+    // o que está nela. O que estava sem vai para "Geral" (criada só se houver o que
+    // mover). Daqui em diante, o que chegar sem categoria por qualquer caminho (scan,
+    // Drive, Telegram, link, extensão, a descida da conta de uma versão antiga) cai
+    // na última categoria aberta, pelos gatilhos: uma regra no banco em vez de uma
+    // em cada rota, para nenhum caminho escapar. Sem categoria nenhuma, nasce "Geral".
+    const agora = new Date().toISOString();
+    // "Geral" tem id fixo: duas máquinas da mesma conta que a criam cada uma chegam à
+    // mesma linha na nuvem, em vez de duas categorias "Geral".
+    const criarGeral = `INSERT OR IGNORE INTO collections (id, name, created_at) SELECT 'geral', 'Geral', strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE NOT EXISTS (SELECT 1 FROM collections);`;
+    const padrao = `(SELECT id FROM collections ORDER BY acessado_em IS NULL, acessado_em DESC, created_at DESC LIMIT 1)`;
+    transaction(db, () => {
+      const orfaos = db
+        .prepare(
+          `SELECT (SELECT COUNT(*) FROM courses WHERE collection_id IS NULL)
+                + (SELECT COUNT(*) FROM documentos WHERE collection_id IS NULL)
+                + (SELECT COUNT(*) FROM flashcards WHERE collection_id IS NULL AND course_id IS NULL AND documento_id IS NULL) AS n`,
+        )
+        .get() as { n: number };
+      if (orfaos.n > 0) {
+        const id = 'geral';
+        db.prepare('INSERT OR IGNORE INTO collections (id, name, created_at) VALUES (?, ?, ?)').run(id, 'Geral', agora);
+        db.prepare('UPDATE courses SET collection_id=? WHERE collection_id IS NULL').run(id);
+        db.prepare('UPDATE documentos SET collection_id=? WHERE collection_id IS NULL').run(id);
+        db.prepare('UPDATE flashcards SET collection_id=? WHERE collection_id IS NULL AND course_id IS NULL AND documento_id IS NULL').run(id);
+        // O painel de estudo também: senão a fatia "Sem categoria" ficaria para sempre.
+        db.prepare('UPDATE pomodoros SET collection_id=? WHERE collection_id IS NULL').run(id);
+        db.prepare('UPDATE tempo_aula SET collection_id=? WHERE collection_id IS NULL').run(id);
+      }
+      const gatilho = (nome: string, quando: string, tabela: string, condicao: string, chave: string) => `
+        CREATE TRIGGER ${nome} AFTER ${quando} ON ${tabela} WHEN ${condicao}
+        BEGIN
+          ${criarGeral}
+          UPDATE ${tabela} SET collection_id = ${padrao} WHERE ${chave} = NEW.${chave};
+        END;`;
+      const geralFlashcard = 'NEW.collection_id IS NULL AND NEW.course_id IS NULL AND NEW.documento_id IS NULL';
+      db.exec(
+        [
+          gatilho('categoria_courses_ins', 'INSERT', 'courses', 'NEW.collection_id IS NULL', 'id'),
+          gatilho('categoria_courses_upd', 'UPDATE OF collection_id', 'courses', 'NEW.collection_id IS NULL', 'id'),
+          gatilho('categoria_documentos_ins', 'INSERT', 'documentos', 'NEW.collection_id IS NULL', 'id'),
+          gatilho('categoria_documentos_upd', 'UPDATE OF collection_id', 'documentos', 'NEW.collection_id IS NULL', 'id'),
+          gatilho('categoria_flashcards_ins', 'INSERT', 'flashcards', geralFlashcard, 'id'),
+          gatilho('categoria_flashcards_upd', 'UPDATE OF collection_id, course_id, documento_id', 'flashcards', geralFlashcard, 'id'),
+        ].join('\n'),
+      );
+      pragma(db, 'user_version = 19');
     });
   }
 }

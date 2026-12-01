@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { getPref, setPref } from './prefs';
+import { mostrarNaBarra } from './barra-de-menus';
 
 // O pomodoro roda aqui, na interface: é aqui que estão o vídeo (que para na pausa)
 // e o PDF. O estado guarda a HORA em que a fase acaba, não um contador: recarregar
@@ -15,9 +16,11 @@ export interface ConfigPomodoro {
   pausaLonga: number;
   /** Pausa longa depois de quantos focos. */
   aCada: number;
+  /** Desligado, o pomodoro some da tela principal (e das Configurações só fica o switch). */
+  ativo: boolean;
 }
 
-export const CONFIG_PADRAO: ConfigPomodoro = { foco: 25, pausa: 5, pausaLonga: 15, aCada: 4 };
+export const CONFIG_PADRAO: ConfigPomodoro = { foco: 25, pausa: 5, pausaLonga: 15, aCada: 4, ativo: false };
 const CHAVE_CONFIG = 'pomodoro.config';
 const CHAVE_ESTADO = 'pomodoro.estado';
 
@@ -49,6 +52,9 @@ export interface Aviso {
 }
 
 interface Pomodoro {
+  ativo: boolean;
+  /** Desligar com o timer correndo o para: senão a pausa travaria o vídeo sem controle na tela. */
+  definirAtivo(v: boolean): void;
   estado: Estado | null;
   restanteMs: number;
   /** Na pausa (curta ou longa): o vídeo fica parado até a pausa acabar ou ser pulada. */
@@ -94,9 +100,11 @@ function tocar() {
 
 export function PomodoroProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
-  const [estado, setEstadoBruto] = useState<Estado | null>(lerEstado);
+  // Um timer que ficou de antes de o pomodoro virar opcional (desligado) não volta.
+  const [estado, setEstadoBruto] = useState<Estado | null>(() => (lerConfig().ativo ? lerEstado() : null));
   const [agora, setAgora] = useState(Date.now());
   const [aviso, setAviso] = useState<Aviso | null>(null);
+  const [ativo, setAtivo] = useState(() => lerConfig().ativo);
   const estadoRef = useRef(estado);
   estadoRef.current = estado;
 
@@ -168,9 +176,30 @@ export function PomodoroProvider({ children }: { children: ReactNode }) {
     return () => window.clearInterval(i);
   }, [estado?.terminaEm, virar]);
 
+  const restanteMs = estado ? (estado.terminaEm ? Math.max(0, estado.terminaEm - agora) : (estado.restantePausado ?? lerConfig().foco * 60_000)) : 0;
+
+  // O contador na barra de menus do macOS: o tempo à vista com a janela atrás de outras.
+  const textoDaBarra = !estado
+    ? null
+    : estado.aguardandoFoco
+      ? '🍅'
+      : `${estado.fase === 'foco' ? '🍅' : '☕'} ${formatarRelogio(restanteMs)}`;
+  useEffect(() => {
+    mostrarNaBarra(textoDaBarra);
+  }, [textoDaBarra]);
+
   const valor: Pomodoro = {
+    ativo,
+    definirAtivo(v) {
+      setAtivo(v);
+      salvarConfig({ ...lerConfig(), ativo: v });
+      if (!v) {
+        setEstado(null);
+        setAviso(null);
+      }
+    },
     estado,
-    restanteMs: estado ? (estado.terminaEm ? Math.max(0, estado.terminaEm - agora) : (estado.restantePausado ?? lerConfig().foco * 60_000)) : 0,
+    restanteMs,
     emPausa: !!estado && estado.fase !== 'foco',
     iniciar(categoriaId) {
       const t = Date.now();

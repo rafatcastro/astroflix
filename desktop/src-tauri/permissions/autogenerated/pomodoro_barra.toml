@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pomodoro-barra"
+description = "Enables the pomodoro_barra command without any pre-configured scope."
+commands.allow = ["pomodoro_barra"]
+
+[[permission]]
+identifier = "deny-pomodoro-barra"
+description = "Denies the pomodoro_barra command without any pre-configured scope."
+commands.deny = ["pomodoro_barra"]

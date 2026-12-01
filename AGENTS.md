@@ -11,10 +11,12 @@ no SQLite. Tudo se organiza em **categorias** (a tabela `collections`, que antes
 cursos): o menu principal lista as categorias (a última aberta primeiro) e cada uma tem as abas
 Cursos, PDFs e Questões (flashcards do Anki), sem outra divisão dentro (o antigo "tipo" do PDF
 não aparece mais). A categoria tem nome e emoji (v9), editados pelo lápis no cabeçalho dela ou pelo
-botão direito no cartão (`DialogoCategoria.tsx`); o lápis em "Sem categoria" a transforma numa
-categoria com tudo o que estava sem. No menu principal, "Sem categoria" fica oculta (como arquivo
-oculto no Finder) e ⌘⇧. / Ctrl+Shift+. mostra ou esconde (`inicio.mostrarSemCategoria`); sem
-nenhuma categoria ela aparece sempre. Os downloads ("Baixar") são acompanhados numa seção das
+botão direito no cartão (`DialogoCategoria.tsx`). **Não há "Sem categoria"** (v19): tudo mora numa
+categoria; o que chega sem uma (scan, Drive, Telegram, link, extensão, descida da conta) cai na
+última aberta pelos gatilhos `categoria_*` do banco, e sem categoria nenhuma nasce "Geral". Apagar a
+categoria apaga o que está nela (`DELETE /api/collections/:id`: cursos por `excluirCurso`, PDFs só da
+estante, flashcards só no app; a pasta local, os downloads e as notas do Anki ficam), com a
+confirmação mostrando as contagens (`ApagarCategoria.tsx`, `/conteudo`). Os downloads ("Baixar") são acompanhados numa seção das
 Configurações (`PainelDownloads.tsx`), não num painel flutuante.
 
 O Astroflix é distribuído como **app desktop** (Tauri, em `desktop/`): quem usa baixa o instalador
@@ -104,8 +106,11 @@ Lidas em `server/src/config.ts`:
 - `PORT`: padrão 7777. Se estiver ocupada, o app anda para a próxima (ver `listen.ts`).
 - `BIND`: padrão 127.0.0.1.
 - `DATA_DIR`: padrão `~/.astroflix`, ou `%LOCALAPPDATA%\Astroflix` no Windows. Guarda `app.db`,
-  `thumbs/`, `converted/`, `downloads/` (pasta de armazenamento padrão dos cursos do Drive e do Telegram)
-  e `cache/` (o cache automático das aulas remotas, com limite).
+  `thumbs/`, `converted/` e `cache/` (o cache automático das aulas remotas, com limite). Os downloads
+  ("Baixar") vão para a **pasta Downloads do sistema** (`pasta-downloads.ts`: `~/Downloads`,
+  `xdg-user-dir DOWNLOAD` no Linux, o registro no Windows), fixa; com `DATA_DIR` no env, para
+  `DATA_DIR/downloads`. Ao abrir, `moverDownloadsParaPadrao` traz uma vez o que estava na pasta antiga
+  (arquivo a arquivo, sem sobrescrever: igual em tamanho, o antigo sai; diferente, vai como "(2)").
 - `ALLOWED_ROOTS`: separado por `:` ou `;`. O padrão é a home do usuário, mais `/Volumes` no macOS,
   `/media` e `/mnt` no Linux, e as unidades detectadas sob demanda no Windows (`roots.ts`).
 - `AUTOCOMPLETE_THRESHOLD`: padrão 0.9.
@@ -185,8 +190,8 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   a 100 GB, Configurações → Armazenamento) continua como teto: passou, saem as concluídas e depois as
   usadas há mais tempo; a aula aberta nunca. Aula maior que o limite não entra e toca pela rede. Excluir o curso apaga o cache
   dele; `varrerCache` tira o que ficou sem dono ao abrir. **"Baixar"** (botão direito da aula, menu ⋯
-  do curso, do cartão e da categoria) grava na **pasta de armazenamento** (`armazenamento.ts`;
-  padrão `DATA_DIR/downloads`, configurável) com o nome real, `<raiz>/<curso>/<rel_path>`,
+  do curso, do cartão e da categoria) grava na **pasta Downloads do sistema** (`armazenamento.ts`,
+  sem escolha nas Configurações) com o nome real, `<raiz>/<curso>/<rel_path>`,
   registrado na tabela `baixados` (v11, só local, sem nuvem), com o painel de downloads, retomada
   ao abrir o app e novas tentativas; a aula que já está no cache é movida de lá
   (`promoverDoCache`), sem baixar de novo. Retoma `.part` com Range; aula que não toca é convertida
@@ -202,7 +207,7 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   um arquivo da pessoa com o mesmo nome e outro tamanho faz o download ir para "Nome (2)", e a
   conversão vai para `DATA_DIR/converted` (`protegido`, `saidaDaConversao`). Desconectar só esquece. A
   pessoa pode tirar arquivos da pasta: a aula volta a aparecer cinza (`baixada: false`) e toca pela
-  rede. Trocar a raiz começa vazio (a antiga fica intacta). Stream e materiais preferem o arquivo
+  rede. Stream e materiais preferem o arquivo
   baixado; o que não está lá vem da origem. Ao abrir (`buildApp(..., { retomarDownloads })`, só no
   `index.ts`), `migrarCacheAntigo` converte uma vez o cache antigo (nomes por id) para a pasta nova.
 - `telegram/`: cursos do Telegram, com a **conta da pessoa** (MTProto, GramJS). Tudo do GramJS
@@ -272,7 +277,7 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   `POST /api/extensao/playlists/:id/itens`. O item leva os `cabecalhos` para o yt-dlp. O `extension/dist` (o
   `build:servidor` compila a extensão antes) entra no build (`EXTENSAO` em `bundled.ts`, por
   `gerar-bundled.mjs`) e Configurações → Extensão do navegador a grava em `DATA_DIR/extensao`
-  (o nome antigo fica: o Chrome guarda o caminho de quem já carregou) e abre `chrome://extensions` ("Carregar sem compactação"). Junto vai `astroflix.json` com a chave: o popup a lê de dentro da própria pasta (`chaveDoApp`) e conecta sozinho, sem colar nada; colar a chave ("Chave manual" nas Configurações) fica para quem carregou de outra pasta. Ao abrir, o app regrava a pasta se a versão embutida mudou e sempre regrava o `astroflix.json` (`atualizarExtensaoInstalada`). O `EXTENSAO` vai em base64 (os ícones são PNG; o desenho-fonte é `extension/icone.svg`). **Segurança:**
+  (o nome antigo fica: o Chrome guarda o caminho de quem já carregou) e abre `chrome://extensions` ("Carregar sem compactação"). Junto vai `astroflix.json` com a chave: o popup a lê de dentro da própria pasta (`chaveDoApp`) e conecta sozinho; **não há chave para colar**. Sem o app (ou sem a chave), o popup tenta de novo a cada 3 s ("Tentar agora"). O servidor grava `extensao.visto` a cada contato com a chave certa: visto nos últimos 30 dias, a seção some das Configurações; senão, só o botão "Conectar a extensão". Ao abrir, o app regrava a pasta se a versão embutida mudou e sempre regrava o `astroflix.json` (`atualizarExtensaoInstalada`). O `EXTENSAO` vai em base64 (os ícones são PNG; o desenho-fonte é `extension/icone.svg`). **Segurança:**
   a guarda deixa passar `chrome-extension://` só em `/api/extensao/*` (`ehExtensao`), e essas rotas
   exigem `X-Astroflix-Chave` (`routes/extensao.ts`, gerada em `settings` e mostrada nas Configurações).
   A extensão procura o app de 7777 a 7797. O download relê o manifesto a cada vídeo e grava só o item
@@ -359,7 +364,11 @@ SQLite. A SPA React conversa com ele por uma API JSON.
 - `routes/estudo.ts`: o painel de estudo (v10). `pomodoros` guarda cada foco concluído;
   `tempo_aula`, os segundos de aula assistidos por máquina, dia e curso (o id junta os três, então
   máquinas não disputam o número; a nuvem só deixa crescer). `dia` é a data local. O timer roda na
-  interface (`web/src/lib/pomodoro.tsx`, estado com a hora do fim da fase no localStorage): na pausa,
+  interface (`web/src/lib/pomodoro.tsx`, estado com a hora do fim da fase no localStorage) e é
+  **opcional** (`pomodoro.config.ativo`, padrão desligado: um switch nas Configurações; desligado, some
+  da tela principal). No macOS, o tempo aparece na barra de menus (comando `pomodoro_barra` do
+  `lib.rs`, um item sem ícone só com o título; `lib/barra-de-menus.ts`). O painel Estudo some sem
+  nenhum dado e mostra só o lado que tem dado. Na pausa,
   a aula para e não toca (`BloqueioDaPausa`) até acabar ou ser pulada; o fim da pausa espera a
   pessoa começar o próximo foco.
 - `routes/revisao.ts`: a **lista de revisão** do menu principal (`PainelRevisao`, em
@@ -372,7 +381,7 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   o desfeito, e vale o `alterado_em` mais novo (`mesclar_revisao` no `schema.sql`).
 - `obsidian/`: a lista de revisão no **Obsidian**, em ida e volta, pela **CLI oficial** (`obsidian`, ligada em
   Obsidian → Configurações → Geral; `cli.ts` a procura também fora do PATH) e o plugin **Tasks**. Opcional e
-  desligado até a pessoa ligar (Configurações → Obsidian, `routes/obsidian.ts`, `obsidian.config` em `settings`:
+  desligado até a pessoa ligar (Configurações → Conta, linha Obsidian; o Google, o Telegram e o Anki também moram na Conta; `routes/obsidian.ts`, `obsidian.config` em `settings`:
   cofre e nota, padrão `Revisões.md`). Cada módulo de cada lista vira `- [ ] Revisar Curso — Módulo (n aulas)
   📅 <data> 🆔 rv…`: ontem vence hoje, a semana passada no domingo desta, o mês passado no fim deste. O `🆔` é
   como a tarefa é reconhecida. A cada minuto e 1,5 s depois de marcar no app (`aoMarcar`), **só com o Obsidian

@@ -419,27 +419,36 @@ export async function coursesRoutes(app: FastifyInstance, opts: { db: Db; config
   app.delete('/api/courses/:id', async (req, reply) => {
     const id = (req.params as { id: string }).id;
     if (!db.prepare('SELECT 1 FROM courses WHERE id=?').get(id)) return reply.code(404).send({ error: 'not_found' });
-    pararImportacao(id);
-    const lessonIds = (db.prepare('SELECT id FROM lessons WHERE course_id=?').all(id) as any[]).map((r) => r.id);
-    // O que foi baixado fica na pasta: a pessoa exclui um curso e o importa de
-    // novo depois, e os arquivos (às vezes gigas) são adotados em vez de baixados
-    // outra vez (ver adotarArquivosDaPasta). Para apagar, "Remover download" antes.
-    drive?.baixador.cancelar(id);
-    await drive?.baixador.soltar(id);
-    // O cache é do app, ao contrário do que foi baixado: sem o curso, só ocuparia disco.
-    apagarCacheDoCurso(db, id);
-    db.prepare('DELETE FROM courses WHERE id=?').run(id); // cascata remove lessons/progress/materials
-    // Convertidos de curso local: sem o curso, só ocupariam disco.
-    for (const lid of lessonIds) fs.rmSync(path.join(config.convertedDir ?? '', `${lid}.mp4`), { force: true });
-    // Limpa o cache de imagens: <lessonId>-*.jpg e course-<id>.jpg
-    try {
-      const prefixes = new Set(lessonIds.map((lid) => `${lid}-`));
-      for (const f of fs.readdirSync(config.thumbsDir)) {
-        if (f === `course-${id}.jpg` || [...prefixes].some((p) => f.startsWith(p))) {
-          fs.rmSync(path.join(config.thumbsDir, f), { force: true });
-        }
-      }
-    } catch { /* cache pode não existir ainda */ }
+    await excluirCurso(db, config, drive, id);
     return reply.code(204).send();
   });
+}
+
+/**
+ * Tira o curso do app: o cache, as capas e as conversões saem (são do app); a pasta
+ * local e o que foi baixado ficam. Usado pelo "Excluir" do curso e ao apagar a
+ * categoria inteira.
+ */
+export async function excluirCurso(db: Db, config: AppConfig, drive: ServicosDrive | undefined, id: string): Promise<void> {
+  pararImportacao(id);
+  const lessonIds = (db.prepare('SELECT id FROM lessons WHERE course_id=?').all(id) as any[]).map((r) => r.id);
+  // O que foi baixado fica na pasta: a pessoa exclui um curso e o importa de
+  // novo depois, e os arquivos (às vezes gigas) são adotados em vez de baixados
+  // outra vez (ver adotarArquivosDaPasta). Para apagar, "Remover download" antes.
+  drive?.baixador.cancelar(id);
+  await drive?.baixador.soltar(id);
+  // O cache é do app, ao contrário do que foi baixado: sem o curso, só ocuparia disco.
+  apagarCacheDoCurso(db, id);
+  db.prepare('DELETE FROM courses WHERE id=?').run(id); // cascata remove lessons/progress/materials
+  // Convertidos de curso local: sem o curso, só ocupariam disco.
+  for (const lid of lessonIds) fs.rmSync(path.join(config.convertedDir ?? '', `${lid}.mp4`), { force: true });
+  // Limpa o cache de imagens: <lessonId>-*.jpg e course-<id>.jpg
+  try {
+    const prefixes = new Set(lessonIds.map((lid) => `${lid}-`));
+    for (const f of fs.readdirSync(config.thumbsDir)) {
+      if (f === `course-${id}.jpg` || [...prefixes].some((p) => f.startsWith(p))) {
+        fs.rmSync(path.join(config.thumbsDir, f), { force: true });
+      }
+    }
+  } catch { /* cache pode não existir ainda */ }
 }

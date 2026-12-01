@@ -177,7 +177,7 @@ export function buildApp(
   app.register(thumbsRoutes, { db, config, capas, drive });
   app.register(migrationRoutes, { db, config, drive, telegram });
   app.register(settingsRoutes, { db });
-  app.register(collectionsRoutes, { db });
+  app.register(collectionsRoutes, { db, config, drive });
   app.register(convertRoutes, { db, config });
   app.register(resetRoutes, { db, config, drive });
   app.register(materialsRoutes, { db, config, drive, telegram });

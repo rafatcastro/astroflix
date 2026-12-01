@@ -83,8 +83,19 @@ export async function extensaoRoutes(app: FastifyInstance, opts: { db: Db; confi
 
   // ----- Para a interface do app (mesma origem) -----
 
+  // "Conectada" = a extensão falou com o app (com a chave certa) nos últimos 30
+  // dias: aí as Configurações nem mostram a seção. Não há como saber se ela foi
+  // removida do Chrome; depois de 30 dias sem contato, o botão volta.
+  const VISTO = 'extensao.visto';
+  let ultimoVisto = 0;
+  const conectada = () => {
+    const r = db.prepare('SELECT value FROM settings WHERE key=?').get(VISTO) as { value: string } | undefined;
+    return !!r && Date.now() - Date.parse(r.value) <= 30 * 24 * 3600_000;
+  };
+
   app.get('/api/links/extensao', async () => ({
     chave: chaveDaExtensao(db),
+    conectada: conectada(),
     pasta: pastaDaExtensao(config),
     instalada: fs.existsSync(path.join(pastaDaExtensao(config), 'manifest.json')),
     disponivel: Object.keys(EXTENSAO).length > 0,
@@ -145,6 +156,11 @@ export async function extensaoRoutes(app: FastifyInstance, opts: { db: Db; confi
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/extensao/')) return;
     if (!chaveConfere(db, req)) return reply.code(401).send({ error: 'chave-errada' });
+    // No máximo uma escrita por minuto: o popup chama várias rotas seguidas.
+    if (Date.now() - ultimoVisto > 60_000) {
+      ultimoVisto = Date.now();
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(VISTO, new Date().toISOString());
+    }
   });
 
   app.get('/api/extensao/ping', async () => ({ ok: true, versao: APP_VERSION }));

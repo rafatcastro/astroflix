@@ -13,11 +13,7 @@ import type { AppConfig } from './config';
 // rede. O app nunca apaga nada sozinho; só quando a pessoa pede (Configurações,
 // menu do curso) ou exclui o curso.
 //
-// A raiz é configurável. Trocar começa vazio: o que ficou na antiga não é
-// movido, e as aulas de lá deixam de contar como baixadas (voltam se a raiz for
-// trocada de volta, porque o banco guarda o caminho absoluto).
-
-const CHAVE_PASTA = 'armazenamento.pasta';
+// A raiz é a pasta Downloads do sistema (pasta-downloads.ts), sem escolha.
 
 export type TipoBaixado = 'aula' | 'material';
 
@@ -35,19 +31,10 @@ export interface ItemBaixavel {
   destino?: 'cache' | 'armazenamento';
 }
 
-export function pastaDeArmazenamento(db: Db, config: AppConfig): string {
-  const r = db.prepare('SELECT value FROM settings WHERE key=?').get(CHAVE_PASTA) as { value: string } | undefined;
-  return r?.value || config.downloadsDir;
-}
-
-/** null volta ao padrão (DATA_DIR/downloads). */
-export function definirPastaDeArmazenamento(db: Db, pasta: string | null): void {
-  if (pasta === null) db.prepare('DELETE FROM settings WHERE key=?').run(CHAVE_PASTA);
-  else
-    db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(
-      CHAVE_PASTA,
-      pasta,
-    );
+// Fixa: a pasta Downloads do sistema (config.downloadsDir, pasta-downloads.ts).
+// A escolhida antes nas Configurações foi trazida para cá uma vez, ao abrir.
+export function pastaDeArmazenamento(_db: Db, config: AppConfig): string {
+  return config.downloadsDir;
 }
 
 const dentro = (arquivo: string, raiz: string) => {
@@ -719,7 +706,7 @@ export function migrarCacheAntigo(db: Db, config: AppConfig): void {
   };
   const cursos = db.prepare("SELECT id FROM courses WHERE source IN ('drive','telegram')").all() as Array<{ id: string }>;
   for (const { id: courseId } of cursos) {
-    const antiga = path.join(config.downloadsDir, courseId);
+    const antiga = path.join(config.downloadsAntigos, courseId);
     const aulas = db.prepare('SELECT id, rel_path, remote_id, size_bytes FROM lessons WHERE course_id=?').all(courseId) as Array<{
       id: string;
       rel_path: string;

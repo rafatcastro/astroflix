@@ -135,6 +135,7 @@ function EscolherCategoria({ onFechar }: { onFechar: () => void }) {
       >
         <h2 className="px-1 font-medium text-neutral-100">Focar em qual categoria?</h2>
         <div className="mt-3 max-h-80 space-y-1 overflow-y-auto">
+          {cats && !cats.length && <p className="px-1 py-2 text-sm text-neutral-400">Crie uma categoria primeiro: o foco conta para ela.</p>}
           {(cats ?? []).map((c, i) => (
             <button key={c.id} type="button" autoFocus={i === 0} className={opcao} onClick={() => iniciar(c.id)}>
               <span className="w-6 text-center text-lg" aria-hidden>
@@ -143,10 +144,6 @@ function EscolherCategoria({ onFechar }: { onFechar: () => void }) {
               {c.name}
             </button>
           ))}
-          <button type="button" autoFocus={!cats?.length} className={`${opcao} text-neutral-400`} onClick={() => iniciar(null)}>
-            <span className="w-6" aria-hidden />
-            Sem categoria
-          </button>
         </div>
       </div>
     </div>
@@ -164,7 +161,7 @@ type Medida = 'aula' | 'pomodoros';
 
 // Paleta categórica (passo escuro), validada no fundo #171717. A cor segue a
 // categoria pela ordem do menu, não pelo tamanho da fatia: mudar de período não
-// repinta ninguém. Da 6ª em diante vira "Outras"; "Sem categoria" é cinza.
+// repinta ninguém. Da 6ª em diante vira "Outras"; o de categorias apagadas é cinza.
 const CORES = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181'];
 const COR_SEM = '#8a8a86';
 const COR_OUTRAS = '#5c5c59';
@@ -198,7 +195,7 @@ function useFatias(periodo: PeriodoEstudo | undefined, medida: Medida): Fatia[] 
     else outras += v;
   });
   const sem = valorDe(periodo.porCategoria.sem, medida);
-  if (sem) fatias.push({ id: 'sem', nome: 'Sem categoria', cor: COR_SEM, valor: sem });
+  if (sem) fatias.push({ id: 'sem', nome: 'Categorias apagadas', cor: COR_SEM, valor: sem });
   // Categoria apagada depois de estudada: o número dela continua no total.
   const conhecidas = new Set([...(cats ?? []).map((c) => c.id), 'sem']);
   for (const [id, n] of Object.entries(periodo.porCategoria)) if (!conhecidas.has(id)) outras += valorDe(n, medida);
@@ -348,6 +345,40 @@ export function PainelEstudo() {
   const pomodoros = useFatias(atual, 'pomodoros');
   const vazioNoPeriodo: Record<Periodo, string> = { hoje: 'hoje', semana: 'nesta semana', mes: 'neste mês', total: 'ainda' };
   const titulo = 'mb-3 flex items-baseline justify-between gap-3';
+  const temAulas = (n?: NumerosEstudo) => !!n && n.segundosAula >= 60;
+  const temPomodoros = (n?: NumerosEstudo) => !!n && n.pomodoros > 0;
+  const nuncaEstudou = !!data && !temAulas(data.total) && !temPomodoros(data.total);
+  const botaoIniciar = p.ativo && !p.estado && (
+    <button
+      type="button"
+      onClick={() => setEscolhendo(true)}
+      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-neutral-800 px-3 text-sm text-neutral-100 hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+    >
+      🍅 Iniciar pomodoro
+    </button>
+  );
+  const timer = p.ativo && p.estado && (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-800 bg-neutral-900/60 px-4 py-2">
+      <Mostrador />
+      <Controles fechar={false} />
+    </div>
+  );
+
+  // Sem nada registrado em período nenhum: o painel não aparece. Só o pomodoro
+  // (se ligado) fica, sem os quadros zerados.
+  if (!data || nuncaEstudou) {
+    if (!p.ativo) return null;
+    return (
+      <section aria-label="Pomodoro" className="mb-8">
+        {botaoIniciar}
+        {timer}
+        {escolhendo && <EscolherCategoria onFechar={() => setEscolhendo(false)} />}
+      </section>
+    );
+  }
+
+  const aulasNoPeriodo = temAulas(atual);
+  const pomodorosNoPeriodo = temPomodoros(atual);
   return (
     <section aria-label="Estudo" className="mb-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -355,46 +386,33 @@ export function PainelEstudo() {
           <h2 className="text-sm font-semibold text-neutral-300">Estudo</h2>
           <Segmentos rotulo="Período" opcoes={PERIODOS} valor={periodo} onMudar={setPeriodo} />
         </div>
-        {!p.estado && (
-          <button
-            type="button"
-            onClick={() => setEscolhendo(true)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-neutral-800 px-3 text-sm text-neutral-100 hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-          >
-            🍅 Iniciar pomodoro
-          </button>
-        )}
+        {botaoIniciar}
       </div>
-      {p.estado && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-neutral-800 bg-neutral-900/60 px-4 py-2">
-          <Mostrador />
-          <Controles fechar={false} />
+      {timer}
+      {!aulasNoPeriodo && !pomodorosNoPeriodo ? (
+        <p className="rounded-xl bg-neutral-900 px-5 py-4 text-sm text-neutral-500">Nada registrado {vazioNoPeriodo[periodo]}.</p>
+      ) : (
+        <div className={`grid gap-6 rounded-xl bg-neutral-900 p-5 ${aulasNoPeriodo && pomodorosNoPeriodo ? 'md:grid-cols-2' : ''}`}>
+          {aulasNoPeriodo && (
+            <div className="min-w-0">
+              <div className={titulo}>
+                <h3 className="text-sm font-medium text-neutral-200">Aulas assistidas</h3>
+                <span className="text-sm tabular-nums text-neutral-400">{formatarDuracao(atual!.segundosAula)}</span>
+              </div>
+              <Pizza fatias={aulas} medida="aula" />
+            </div>
+          )}
+          {pomodorosNoPeriodo && (
+            <div className={`min-w-0 ${aulasNoPeriodo ? 'border-neutral-800 md:border-l md:pl-6' : ''}`}>
+              <div className={titulo}>
+                <h3 className="text-sm font-medium text-neutral-200">Pomodoros</h3>
+                <span className="text-sm tabular-nums text-neutral-400">{atual!.pomodoros}</span>
+              </div>
+              <BarraPomodoros fatias={pomodoros} />
+            </div>
+          )}
         </div>
       )}
-      <div className="grid gap-6 rounded-xl bg-neutral-900 p-5 md:grid-cols-2">
-        <div className="min-w-0">
-          <div className={titulo}>
-            <h3 className="text-sm font-medium text-neutral-200">Aulas assistidas</h3>
-            <span className="text-sm tabular-nums text-neutral-400">{atual ? formatarDuracao(atual.segundosAula) : '–'}</span>
-          </div>
-          {atual && !aulas.length ? (
-            <p className="py-6 text-sm text-neutral-500">Nenhuma aula assistida {vazioNoPeriodo[periodo]}.</p>
-          ) : (
-            <Pizza fatias={aulas} medida="aula" />
-          )}
-        </div>
-        <div className="min-w-0 border-neutral-800 md:border-l md:pl-6">
-          <div className={titulo}>
-            <h3 className="text-sm font-medium text-neutral-200">Pomodoros</h3>
-            <span className="text-sm tabular-nums text-neutral-400">{atual?.pomodoros ?? '–'}</span>
-          </div>
-          {atual && !pomodoros.length ? (
-            <p className="py-6 text-sm text-neutral-500">Nenhum pomodoro concluído {vazioNoPeriodo[periodo]}.</p>
-          ) : (
-            <BarraPomodoros fatias={pomodoros} />
-          )}
-        </div>
-      </div>
       {escolhendo && <EscolherCategoria onFechar={() => setEscolhendo(false)} />}
     </section>
   );

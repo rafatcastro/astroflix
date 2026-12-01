@@ -291,6 +291,10 @@ export function criarSincronizador(deps: {
   const extensao = (rel: string) => path.extname(rel).toLowerCase();
   // Capa vem por rel_path e só dá para resolver depois que as aulas do curso desceram.
   const capas = new Map<string, string>();
+  // O que desceu sem categoria (de uma versão antiga, ou a categoria não está aqui):
+  // os gatilhos da v19 põem numa categoria, mas calados pela descida. Depois dela,
+  // isso entra na fila para a escolha (e a "Geral" criada) subir e valer em toda máquina.
+  const semCategoria: Array<{ fila: 'curso' | 'documento' | 'flashcard'; id: string }> = [];
 
   function aplicar(tabela: (typeof DESCIDA)[number], r: any, cursosTocados: Set<string>): void {
     switch (tabela) {
@@ -309,6 +313,7 @@ export function criarSincronizador(deps: {
           return;
         }
         const colecao = r.colecao_id && db.prepare('SELECT 1 FROM collections WHERE id=?').get(r.colecao_id) ? r.colecao_id : null;
+        if (!colecao) semCategoria.push({ fila: 'curso', id: r.id });
         const agora = new Date().toISOString();
         const existe = db.prepare('SELECT 1 FROM courses WHERE id=?').get(r.id);
         if (existe) {
@@ -428,6 +433,7 @@ export function criarSincronizador(deps: {
         const documento = r.documento_id && db.prepare('SELECT 1 FROM documentos WHERE id=?').get(r.documento_id) ? r.documento_id : null;
         if (r.documento_id && !documento) return;
         const colecao = r.colecao_id && db.prepare('SELECT 1 FROM collections WHERE id=?').get(r.colecao_id) ? r.colecao_id : null;
+        if (!colecao && !curso && !documento) semCategoria.push({ fila: 'flashcard', id: r.id });
         const aula =
           curso && r.aula_rel_path
             ? ((db.prepare('SELECT id FROM lessons WHERE course_id=? AND rel_path=?').get(curso, r.aula_rel_path) as { id: string } | undefined)?.id ?? null)
@@ -458,6 +464,7 @@ export function criarSincronizador(deps: {
         const local = db.prepare('SELECT leitura_em FROM documentos WHERE id=?').get(r.id) as { leitura_em: string | null } | undefined;
         const agora = new Date().toISOString();
         const colecaoDoc = r.colecao_id && db.prepare('SELECT 1 FROM collections WHERE id=?').get(r.colecao_id) ? r.colecao_id : null;
+        if (!colecaoDoc) semCategoria.push({ fila: 'documento', id: r.id });
         if (!local) {
           // Sem caminho: o PDF é de outra máquina até a pessoa re-apontar (ou até a
           // linha de documentos_por_maquina desta máquina descer, logo depois).
@@ -552,6 +559,19 @@ export function criarSincronizador(deps: {
         }
       });
       capas.clear();
+    }
+    if (semCategoria.length) {
+      const tabelaDe = { curso: 'courses', documento: 'documentos', flashcard: 'flashcards' } as const;
+      const fila = db.prepare('INSERT OR IGNORE INTO nuvem_fila (tabela, chave) VALUES (?, ?)');
+      transaction(db, () => {
+        for (const { fila: f, id } of semCategoria) {
+          const c = db.prepare(`SELECT collection_id FROM ${tabelaDe[f]} WHERE id=?`).get(id) as { collection_id: string | null } | undefined;
+          if (!c?.collection_id) continue;
+          fila.run('colecao', c.collection_id);
+          fila.run(f, id);
+        }
+      });
+      semCategoria.length = 0;
     }
     return mudou;
   }

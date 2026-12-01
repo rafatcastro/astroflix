@@ -1,5 +1,6 @@
 import path from 'node:path';
 import os from 'node:os';
+import { pastaDeDownloadsDoSistema } from './pasta-downloads';
 
 export interface AppConfig {
   port: number;
@@ -16,8 +17,10 @@ export interface AppConfig {
   dbPath: string;
   thumbsDir: string;
   convertedDir: string;
-  /** Cópias locais dos cursos do Google Drive (uma pasta por curso). */
+  /** O "Baixar" (uma pasta por curso): a pasta Downloads do sistema (pasta-downloads.ts). */
   downloadsDir: string;
+  /** Onde os downloads ficavam até a v2.1 (DATA_DIR/downloads): movidos de lá ao abrir. */
+  downloadsAntigos: string;
   /** O cache automático das aulas remotas (cache-aulas.ts): limitado, o app limpa sozinho. */
   cacheDir: string;
 }
@@ -77,7 +80,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     dbPath: path.join(dataDir, 'app.db'),
     thumbsDir: path.join(dataDir, 'thumbs'),
     convertedDir: path.join(dataDir, 'converted'),
-    downloadsDir: path.join(dataDir, 'downloads'),
+    // DATA_DIR à mão (desenvolvimento, testes) mantém tudo dentro dele.
+    downloadsDir: env.DATA_DIR ? path.join(dataDir, 'downloads') : pastaDeDownloadsDoSistema(),
+    downloadsAntigos: path.join(dataDir, 'downloads'),
     cacheDir: path.join(dataDir, 'cache'),
   };
 }

@@ -11,6 +11,7 @@ import { mensagemDeBoot } from './banner';
 import { hasFfmpeg } from './media/ffmpeg';
 import { linhaDaUrl, linhaDeDownload, pathComExtras } from './desktop';
 import { corrigirCaminhos, moverPastaDeDados } from './pasta-de-dados';
+import { moverDownloadsParaPadrao } from './pasta-downloads';
 import { pastaDeArmazenamento, reorganizarBaixados, type Parciais } from './armazenamento';
 
 // Antes do loadConfig: se não deu para mover a pasta antiga, ele tem de apontar para ela.
@@ -33,6 +34,9 @@ for (const dir of [config.dataDir, config.thumbsDir, config.convertedDir, config
 const db = openDb(config.dbPath);
 let portaReal: number | null = null;
 if (mudanca?.movida) corrigirCaminhos(db, mudanca.antiga, config.dataDir);
+// Os downloads saíram de DATA_DIR/downloads (ou da pasta escolhida) para a pasta
+// Downloads do sistema. Antes do buildApp, que retoma os downloads.
+if (config.downloadsAntigos !== config.downloadsDir) moverDownloadsParaPadrao(db, config, [config.downloadsAntigos]);
 // A v17 devolveu às pastas os cursos do Drive que estavam mapeados; o que já foi
 // baixado deles ainda está em `NN - Módulo/NN - Título.ext` e volta à estrutura das
 // pastas aqui (a migração não tem a config). Antes do buildApp, que retoma os

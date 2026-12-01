@@ -573,7 +573,6 @@ export const api = {
   cancelarDownloadCategoria: (cat: string) => jsonFetch<void>(`/api/collections/${cat}/baixar`, { method: 'DELETE' }),
   armazenamento: () => jsonFetch<Armazenamento>('/api/armazenamento'),
   /** null = volta à pasta padrão. */
-  trocarArmazenamento: (pasta: string | null) => jsonFetch<Armazenamento>('/api/armazenamento', { method: 'PUT', body: JSON.stringify({ pasta }) }),
   abrirArmazenamento: (courseId?: string) =>
     jsonFetch<void>('/api/armazenamento/abrir', { method: 'POST', body: JSON.stringify(courseId ? { courseId } : {}) }),
   limparArmazenamento: () => jsonFetch<Armazenamento>('/api/armazenamento', { method: 'DELETE' }),
@@ -601,6 +600,7 @@ export const api = {
     jsonFetch<{ ok: true }>(`/api/collections/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   renameCollection: (id: string, name: string) => jsonFetch<{ ok: true }>(`/api/collections/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   deleteCollection: (id: string) => jsonFetch<void>(`/api/collections/${id}`, { method: 'DELETE' }),
+  conteudoDaCategoria: (id: string) => jsonFetch<{ cursos: number; pdfs: number; flashcards: number }>(`/api/collections/${id}/conteudo`),
   acessarCategoria: (id: string) => jsonFetch<void>(`/api/collections/${id}/acesso`, { method: 'POST' }),
   baralho: (q: { categoria?: string; courseId?: string; documentoId?: string }) =>
     jsonFetch<{ baralho: string }>(`/api/anki/baralho?${new URLSearchParams(q as Record<string, string>)}`),
@@ -656,7 +656,7 @@ export const api = {
     itens: Array<{ url: string; titulo: string; pagina?: string }>;
   }) =>
     jsonFetch<{ id: string }>('/api/links/importar', { method: 'POST', body: JSON.stringify(p) }),
-  linksExtensao: () => jsonFetch<{ chave: string; pasta: string; instalada: boolean; disponivel: boolean }>('/api/links/extensao'),
+  linksExtensao: () => jsonFetch<{ chave: string; conectada: boolean; pasta: string; instalada: boolean; disponivel: boolean }>('/api/links/extensao'),
   linksInstalarExtensao: () => jsonFetch<{ pasta: string }>('/api/links/extensao/instalar', { method: 'POST' }),
   linksCriarPlaylist: (titulo: string, categoriaId?: string) =>
     jsonFetch<{ id: string }>('/api/links/playlists', { method: 'POST', body: JSON.stringify({ titulo, categoriaId }) }),

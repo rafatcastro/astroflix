@@ -43,8 +43,9 @@ export interface Lote {
 export type ErroDoApp = 'sem-app' | 'chave-errada' | 'precisa-entrar';
 
 export const ERROS: Record<string, string> = {
-  'sem-app': 'O Astroflix não respondeu. Abra o app e tente de novo.',
-  'chave-errada': 'A chave não confere. Reinstale a extensão pelo app (Configurações → Extensão do navegador) ou cole a chave de lá.',
+  'sem-app': 'Abra o app do Astroflix: a extensão conecta assim que ele responder.',
+  'sem-chave': 'Instale a extensão pelo Astroflix (Configurações → Extensão do navegador).',
+  'chave-errada': 'A chave não confere. Instale a extensão de novo pelo Astroflix (Configurações → Extensão do navegador).',
   'precisa-entrar': 'Entre na sua conta no Astroflix primeiro.',
 };
 

@@ -17,7 +17,9 @@ import { TocandoProvider } from './lib/tocando';
 import BarraTocando from './components/BarraTocando';
 
 function NaCategoria({ pagina }: { pagina: (cat: string) => JSX.Element }) {
-  const { cat = 'sem' } = useParams();
+  const { cat = '' } = useParams();
+  // Não há mais "Sem categoria": um link velho para /c/sem volta ao menu.
+  if (!cat || cat === 'sem') return <Navigate to="/" replace />;
   return pagina(cat);
 }
 

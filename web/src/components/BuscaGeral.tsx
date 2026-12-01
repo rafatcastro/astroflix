@@ -53,9 +53,9 @@ export function ResultadosDaBusca({
   });
 
   const nomeDaCategoria = (id: string | null) => {
-    if (!id) return 'Sem categoria';
+    if (!id) return '';
     const c = cats.find((x) => x.id === id);
-    return c ? `${c.emoji ? `${c.emoji} ` : ''}${c.name}` : 'Sem categoria';
+    return c ? `${c.emoji ? `${c.emoji} ` : ''}${c.name}` : '';
   };
   const cursosAchados = cursos.filter((c) => bate(palavras, c.title));
   const pdfsAchados = docs.filter((d) => bate(palavras, d.titulo));

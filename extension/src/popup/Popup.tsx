@@ -1,5 +1,5 @@
 // O popup: conecta ao Astroflix (a chave vem do arquivo que o app grava na pasta da
-// extensão; colar a das Configurações é só o recurso de quem a carregou de outro lugar), lista as playlists
+// extensão; sem o app, tenta de novo sozinho), lista as playlists
 // e manda a aula aberta para a escolhida. O "Importar várias aulas" só dispara o
 // trabalho, que roda no background.js: o popup fecha quando perde o foco.
 import { useEffect, useRef, useState } from 'react';
@@ -23,98 +23,66 @@ interface Mensagem {
   tipo?: 'erro' | 'ok';
 }
 type Avisar = (texto: string, tipo?: Mensagem['tipo']) => void;
-type Tela = 'iniciando' | 'parear' | 'principal' | 'sem-app';
+type Tela = 'iniciando' | 'procurando' | 'principal';
+
+// Sem o app (fechado, ainda abrindo) ou sem a chave (extensão carregada de outra
+// pasta): o popup tenta de novo sozinho, sem pedir nada. Não há chave para colar.
+const INTERVALO = 3000;
 
 export function Popup() {
   const [tela, setTela] = useState<Tela>('iniciando');
   const [cfg, setCfg] = useState<Config | null>(null);
   const [aba, setAba] = useState<chrome.tabs.Tab | null>(null);
   const [msg, setMsg] = useState<Mensagem>({ texto: '' });
+  const [tentativa, setTentativa] = useState(0);
   const avisar: Avisar = (texto, tipo) => setMsg({ texto, tipo });
 
   useEffect(() => {
+    let vivo = true;
+    let timer: number | undefined;
     void (async () => {
       const c = await lerConfig();
-      const [a] = await chrome.tabs.query({ active: true, currentWindow: true });
-      setAba(a ?? null);
+      if (!vivo) return;
+      if (tentativa === 0) {
+        const [a] = await chrome.tabs.query({ active: true, currentWindow: true });
+        setAba(a ?? null);
+      }
       setCfg(c);
-      if (!c.chave) return setTela('parear');
-      const r = await acharApp(c.chave, c.porta);
+      const r = c.chave ? await acharApp(c.chave, c.porta) : ({ erro: 'sem-chave' } as const);
+      if (!vivo) return;
       if ('erro' in r) {
-        avisar(ERROS[r.erro], 'erro');
-        return setTela(r.erro === 'chave-errada' ? 'parear' : 'sem-app');
+        setTela('procurando');
+        avisar(r.erro === 'sem-chave' ? ERROS['sem-chave'] : ERROS[r.erro], r.erro === 'sem-app' ? undefined : 'erro');
+        timer = window.setTimeout(() => setTentativa((n) => n + 1), INTERVALO);
+        return;
       }
       await chrome.storage.local.set({ porta: r.porta });
       setCfg({ ...c, porta: r.porta });
+      avisar('');
       setTela('principal');
     })();
-  }, []);
-
-  const pareado = (chave: string, porta: number) => {
-    setCfg((c) => ({ ...(c ?? { ultimaPlaylist: null }), chave, porta }));
-    avisar('');
-    setTela('principal');
-  };
+    return () => {
+      vivo = false;
+      window.clearTimeout(timer);
+    };
+  }, [tentativa]);
 
   return (
     <main>
       <h1>Adicionar ao Astroflix</h1>
-      {tela === 'parear' && cfg && <Pareamento porta={cfg.porta} avisar={avisar} aoParear={pareado} />}
+      {tela === 'procurando' && (
+        <section>
+          <p className="aviso">Procurando o Astroflix…</p>
+          <button className="principal" onClick={() => setTentativa((n) => n + 1)}>
+            Tentar agora
+          </button>
+        </section>
+      )}
       {tela === 'principal' && cfg && aba && <Principal cfg={cfg} aba={aba} avisar={avisar} />}
       <p className={`aviso ${msg.tipo ?? ''}`} role="status">
         {msg.texto}
       </p>
-      {(tela === 'principal' || tela === 'sem-app') && (
-        <p className="aviso">
-          <a
-            href="#"
-            onClick={(e) => {
-              e.preventDefault();
-              avisar('');
-              setTela('parear');
-            }}
-          >
-            Colar uma chave
-          </a>
-        </p>
-      )}
     </main>
-  );
-}
-
-function Pareamento({ porta, avisar, aoParear }: { porta: number | null; avisar: Avisar; aoParear: (chave: string, porta: number) => void }) {
-  const [chave, setChave] = useState('');
-
-  async function conectar() {
-    const c = chave.trim();
-    if (!c) return;
-    avisar('Procurando o Astroflix…');
-    const r = await acharApp(c, porta);
-    if ('erro' in r) return avisar(ERROS[r.erro], 'erro');
-    await chrome.storage.local.set({ chave: c, porta: r.porta });
-    aoParear(c, r.porta);
-  }
-
-  return (
-    <section>
-      <p className="aviso">
-        Não deu para conectar sozinho: esta extensão não foi instalada pelo app. O jeito fácil é instalar pelo Astroflix, em{' '}
-        <b>Configurações → Extensão do navegador</b>. Ou copie a chave de lá e cole aqui.
-      </p>
-      <label htmlFor="chave">Chave</label>
-      <input
-        id="chave"
-        autoFocus
-        autoComplete="off"
-        spellCheck={false}
-        value={chave}
-        onChange={(e) => setChave(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && void conectar()}
-      />
-      <button className="principal" onClick={() => void conectar()}>
-        Conectar
-      </button>
-    </section>
   );
 }
 

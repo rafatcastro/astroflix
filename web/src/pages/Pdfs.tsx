@@ -338,11 +338,6 @@ function AcoesPdf({ d, onFechar }: { d: Documento; onFechar: () => void }) {
                 {c.name}
               </button>
             ))}
-            {d.categoriaId && (
-              <button type="button" className={itemMenu} onClick={() => editar.mutate({ categoriaId: null })}>
-                Sem categoria
-              </button>
-            )}
             <button type="button" className={`${itemMenu} text-neutral-400`} onClick={() => setFluxo('menu')}>
               Voltar
             </button>

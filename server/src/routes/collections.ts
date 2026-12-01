@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { transaction, type Db } from '../db';
+import type { AppConfig } from '../config';
+import type { ServicosDrive } from '../drive/servicos';
+import { excluirCurso } from './courses';
 
 // Categorias (a tabela ainda se chama collections: eram as "bibliotecas" de cursos).
 // Cada uma junta cursos, PDFs e questões, e o menu principal as lista pela última
-// aberta. Excluir uma categoria nunca toca no que está dentro (ON DELETE SET NULL).
+// aberta. Não há mais "Sem categoria": excluir a categoria exclui o que está nela
+// (os arquivos da pessoa e os downloads ficam no disco).
 // Um emoji só (que pode ser vários code points: 👩🏽‍💻), ou nada. O teto barra texto
 // colado por engano sem precisar de uma tabela de emojis no servidor.
 function emojiDe(v: unknown): string | null | undefined {
@@ -15,8 +21,8 @@ function emojiDe(v: unknown): string | null | undefined {
   return [...t].length <= 10 && !/[\p{L}\p{N}]/u.test(t) ? t : undefined;
 }
 
-export async function collectionsRoutes(app: FastifyInstance, opts: { db: Db }): Promise<void> {
-  const { db } = opts;
+export async function collectionsRoutes(app: FastifyInstance, opts: { db: Db; config: AppConfig; drive?: ServicosDrive }): Promise<void> {
+  const { db, config, drive } = opts;
 
   app.get('/api/collections', async () => {
     const rows = db
@@ -88,12 +94,40 @@ export async function collectionsRoutes(app: FastifyInstance, opts: { db: Db }):
     return reply.code(204).send();
   });
 
+  // O que sai junto, para a confirmação dizer os números antes.
+  app.get('/api/collections/:id/conteudo', async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    if (!db.prepare('SELECT 1 FROM collections WHERE id=?').get(id)) return reply.code(404).send({ error: 'not_found' });
+    const n = (sql: string) => (db.prepare(sql).get(id) as { n: number }).n;
+    return {
+      cursos: n('SELECT COUNT(*) AS n FROM courses WHERE collection_id=?'),
+      pdfs: n('SELECT COUNT(*) AS n FROM documentos WHERE collection_id=?'),
+      flashcards: n(
+        `SELECT COUNT(*) AS n FROM flashcards f WHERE f.collection_id=?1
+           OR f.course_id IN (SELECT id FROM courses WHERE collection_id=?1)
+           OR f.documento_id IN (SELECT id FROM documentos WHERE collection_id=?1)`,
+      ),
+    };
+  });
+
+  // Apaga a categoria e tudo o que está nela: os cursos (como o "Excluir" do curso:
+  // cache, capas e conversões saem, a pasta local e os downloads ficam), os PDFs (só
+  // da estante: o arquivo fica) e os flashcards (as notas no Anki ficam: apagar lá
+  // não teria volta).
   app.delete('/api/collections/:id', async (req, reply) => {
     const id = (req.params as { id: string }).id;
     if (!db.prepare('SELECT 1 FROM collections WHERE id=?').get(id)) {
       return reply.code(404).send({ error: 'not_found' });
     }
-    db.prepare('DELETE FROM collections WHERE id=?').run(id); // cursos ficam (SET NULL)
+    const cursos = db.prepare('SELECT id FROM courses WHERE collection_id=?').all(id) as Array<{ id: string }>;
+    for (const c of cursos) await excluirCurso(db, config, drive, c.id);
+    const docs = db.prepare('SELECT id FROM documentos WHERE collection_id=?').all(id) as Array<{ id: string }>;
+    transaction(db, () => {
+      db.prepare('DELETE FROM flashcards WHERE collection_id=? OR documento_id IN (SELECT id FROM documentos WHERE collection_id=?)').run(id, id);
+      db.prepare('DELETE FROM documentos WHERE collection_id=?').run(id);
+      db.prepare('DELETE FROM collections WHERE id=?').run(id);
+    });
+    for (const d of docs) fs.rmSync(path.join(config.thumbsDir, `documento-${d.id}.png`), { force: true });
     return reply.code(204).send();
   });
 }

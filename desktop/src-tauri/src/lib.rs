@@ -225,6 +225,41 @@ fn subir_servidor(app: &AppHandle) {
     });
 }
 
+/// O contador do pomodoro na barra de menus (só macOS): a interface manda o texto a
+/// cada segundo, `None` tira o item. Um comando só para isso, em vez da API de
+/// bandeja inteira: a página do localhost só consegue trocar este texto.
+#[tauri::command]
+fn pomodoro_barra(app: AppHandle, texto: Option<String>) {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+        const ID: &str = "pomodoro";
+        match texto {
+            None => {
+                let _ = app.remove_tray_by_id(ID);
+            }
+            Some(t) => {
+                if let Some(item) = app.tray_by_id(ID) {
+                    let _ = item.set_title(Some(t));
+                } else {
+                    // Sem ícone: no macOS o item mostra só o título (🍅 18:42).
+                    let _ = TrayIconBuilder::with_id(ID)
+                        .title(t)
+                        .tooltip("Astroflix: pomodoro")
+                        .on_tray_icon_event(|item, evento| {
+                            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = evento {
+                                mostrar_janela(item.app_handle());
+                            }
+                        })
+                        .build(&app);
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, texto);
+}
+
 /// Chamado pelo botão "Tentar de novo" da página de erro.
 #[tauri::command]
 fn reiniciar(app: AppHandle) {
@@ -298,7 +333,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![reiniciar, parar_servidor_para_atualizar])
+        .invoke_handler(tauri::generate_handler![reiniciar, parar_servidor_para_atualizar, pomodoro_barra])
         .setup(|app| {
             if !tauri::is_dev() {
                 subir_servidor(app.handle());
