@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cliqueFora } from '../lib/desktop';
 import { api, type Collection } from '../api/client';
-import { useCollections, useConexaoDrive } from '../api/hooks';
+import { useCollections } from '../api/hooks';
 import { CONFIG_PADRAO, lerConfig, salvarConfig, usePomodoro, type ConfigPomodoro } from '../lib/pomodoro';
 import { getPref, setPref } from '../lib/prefs';
 import { aplicarTema, temaSalvo, type Tema } from '../lib/tema';
@@ -237,7 +237,7 @@ function Linha({
             <button
               type="button"
               onClick={() => setVendoInfo(true)}
-              aria-label={`Como conectar o ${nome}`}
+              aria-label={`Sobre: ${nome}`}
               title="Como conectar"
               className="grid h-8 w-8 place-items-center rounded-full text-neutral-500 hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
@@ -250,42 +250,11 @@ function Linha({
       </div>
       {children && <div className="pb-2 sm:pl-[7.75rem]">{children}</div>}
       {vendoInfo && info && (
-        <PopupInfo titulo={`Como conectar o ${nome}`} onFechar={() => setVendoInfo(false)}>
+        <PopupInfo titulo={nome} onFechar={() => setVendoInfo(false)}>
           {info}
         </PopupInfo>
       )}
     </div>
-  );
-}
-
-// O Drive vem do login (o escopo é pedido junto): não há o que desconectar aqui.
-// Quem desmarcou o Drive ao entrar conecta por aqui ou pelos menus de importar.
-function LinhaDrive({ onNotice }: { onNotice: (m: string) => void }) {
-  const { data: status } = useQuery({ queryKey: ['driveStatus'], queryFn: api.driveStatus });
-  const conexao = useConexaoDrive();
-  return (
-    <Linha
-      nome="Google Drive"
-      estado={
-        status?.conectado ? (
-          <span className="text-green-400">{status.email ? `Conectado como ${status.email}` : 'Conectado'}</span>
-        ) : (
-          <span className="text-neutral-400">{status ? 'Não conectado' : 'Carregando…'}</span>
-        )
-      }
-      acoes={
-        status && !status.conectado ? (
-          <button
-            type="button"
-            disabled={conexao.conectando}
-            onClick={() => void conexao.conectar().then((ok) => onNotice(ok ? 'Google Drive conectado.' : 'A autorização do Google não foi concluída.'))}
-            className={botaoLinha}
-          >
-            {conexao.conectando ? 'Esperando o Google…' : 'Conectar'}
-          </button>
-        ) : undefined
-      }
-    />
   );
 }
 
@@ -491,11 +460,11 @@ function Conexoes({ onNotice, children }: { onNotice: (m: string) => void; child
   return (
     <div className="divide-y divide-neutral-800 rounded-lg bg-neutral-900">
       {children}
-      <LinhaDrive onNotice={onNotice} />
       <LinhaTelegram onNotice={onNotice} />
       <LinhaAnki />
       <LinhaObsidian />
       <LinhaPomodoro />
+      <LinhaExtensao onNotice={onNotice} />
     </div>
   );
 }
@@ -505,7 +474,7 @@ function Conexoes({ onNotice, children }: { onNotice: (m: string) => void; child
 // dentro, em astroflix.json, para ela conectar sozinha) e abre chrome://extensions
 // para a pessoa carregar (fora da loja, só por lá). Não há chave para colar: a
 // extensão a lê da própria pasta, e quando o app está fechado ela tenta de novo.
-function SecaoExtensao({ onNotice }: { onNotice: (m: string) => void }) {
+function LinhaExtensao({ onNotice }: { onNotice: (m: string) => void }) {
   const { data } = useQuery({ queryKey: ['extensao'], queryFn: api.linksExtensao, refetchOnWindowFocus: true });
   const [instalando, setInstalando] = useState(false);
   const [passos, setPassos] = useState(false);
@@ -522,34 +491,39 @@ function SecaoExtensao({ onNotice }: { onNotice: (m: string) => void }) {
     }
     setInstalando(false);
   };
+  const comoInstalar = (
+    <ol className="list-decimal space-y-1.5 pl-5">
+      <li>No Chrome que abriu em chrome://extensions, ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li>
+      <li>
+        Clique em <b>Carregar sem compactação</b> e escolha a pasta que abriu no Finder ({data.pasta}). Se já estava carregada, clique em ↻ nela.
+      </li>
+      <li>Fixe o ícone do Astroflix na barra (o quebra-cabeça → alfinete). Ela acha o app e conecta sozinha.</li>
+    </ol>
+  );
 
   return (
-    <section className="mb-8">
-      <h2 className="mb-1 text-sm font-semibold text-neutral-300">Extensão do navegador</h2>
-      <p className="mb-3 text-sm text-neutral-400">
-        Abra a aula no Chrome, logado no site, e mande o vídeo para uma playlist daqui com um clique. O Astroflix baixa e guarda o progresso.
-      </p>
-      <div className="space-y-2 rounded-lg bg-neutral-900 px-3 py-3 text-sm">
+    <Linha
+      nome="Extensão"
+      info={
+        <>
+          <p>Abra a aula no Chrome, logado no site, e mande o vídeo para uma playlist daqui com um clique. O Astroflix baixa e guarda o progresso.</p>
+          <p>Clique em Conectar e depois:</p>
+          {comoInstalar}
+        </>
+      }
+      acoes={
         <button
           type="button"
           disabled={instalando}
           onClick={() => void instalar()}
-          className="min-h-[44px] rounded-lg bg-blue-600 px-3 font-medium text-white hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40"
+          className="min-h-[40px] rounded-lg bg-blue-600 px-3 font-medium text-white hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-40"
         >
-          Conectar a extensão
+          Conectar
         </button>
-        {passos && (
-          <ol className="list-decimal space-y-1 pl-5 text-neutral-300">
-            <li>No Chrome que abriu em chrome://extensions, ligue o <b>Modo do desenvolvedor</b> (canto superior direito).</li>
-            <li>
-              Clique em <b>Carregar sem compactação</b> e escolha a pasta que abriu no Finder ({data.pasta}). Se já estava carregada, clique em ↻
-              nela.
-            </li>
-            <li>Fixe o ícone do Astroflix na barra (o quebra-cabeça → alfinete). Ela acha o app e conecta sozinha.</li>
-          </ol>
-        )}
-      </div>
-    </section>
+      }
+    >
+      {passos && <div className="text-neutral-300">{comoInstalar}</div>}
+    </Linha>
   );
 }
 
@@ -557,7 +531,6 @@ function SecaoExtensao({ onNotice }: { onNotice: (m: string) => void }) {
 // ocupam e o que fazer com eles. O que foi baixado o app nunca apaga sozinho: é
 // aqui (ou no menu do curso) que a pessoa libera espaço. O cache automático, à
 // parte, só guarda as aulas que precisam de conversão e se limpa sozinho.
-const LIMITES_DO_CACHE = [2, 5, 10, 20, 50, 100];
 function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['armazenamento'], queryFn: api.armazenamento });
@@ -579,8 +552,13 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
       onNotice('Não deu para limpar. Tente de novo.');
     }
   };
+  // O limite é digitado (como o contador de fim) e só vale ao sair do campo ou no
+  // Enter: baixar o limite apaga o cache na hora, e "1" a caminho de "15" apagaria tudo.
   const [limiteEscolhido, setLimiteEscolhido] = useState<number | null>(null);
-  const trocarLimite = async (gb: number) => {
+  const trocarLimite = async (bruto: number) => {
+    const atual = data ? Math.round(data.cache.limite / 1024 ** 3) : null;
+    const gb = Number.isFinite(bruto) ? Math.min(100, Math.max(2, Math.round(bruto))) : atual;
+    if (gb == null || gb === atual) return setLimiteEscolhido(null);
     setLimiteEscolhido(gb);
     try {
       await api.limiteDoCache(gb * 1024 ** 3);
@@ -635,18 +613,19 @@ function SecaoArmazenamento({ onNotice }: { onNotice: (m: string) => void }) {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2 text-neutral-400">
-                <span>Limite</span>
-                <select
-                  className="min-h-[44px] rounded-lg bg-neutral-800 px-2 text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                  value={limiteEscolhido ?? Math.round(data.cache.limite / 1024 ** 3)}
-                  onChange={(e) => void trocarLimite(Number(e.target.value))}
-                >
-                  {LIMITES_DO_CACHE.map((gb) => (
-                    <option key={gb} value={gb}>
-                      {gb} GB
-                    </option>
-                  ))}
-                </select>
+                <span>Limite (GB)</span>
+                <div className="w-24 shrink-0">
+                  <TextField
+                    type="number"
+                    min={2}
+                    max={100}
+                    value={limiteEscolhido ?? Math.round(data.cache.limite / 1024 ** 3)}
+                    onChange={(e) => setLimiteEscolhido(Number(e.target.value))}
+                    onBlur={(e) => void trocarLimite(Number(e.target.value))}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                    className="w-full text-right"
+                  />
+                </div>
               </label>
               <button type="button" className={botao} disabled={data.cache.bytes === 0} onClick={() => void limparOCache()}>
                 Limpar cache
@@ -839,7 +818,6 @@ export default function Settings() {
       </section>
 
       <SecaoArmazenamento onNotice={setNotice} />
-      <SecaoExtensao onNotice={setNotice} />
 
       <section className="mb-8">
         <h2 className="mb-1 text-sm font-semibold text-red-400">Apagar categoria</h2>

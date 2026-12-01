@@ -282,7 +282,20 @@ function Pizza({ fatias, medida }: { fatias: Fatia[]; medida: Medida }) {
   );
 }
 
-function Segmentos<T extends string>({ opcoes, valor, onMudar, rotulo }: { opcoes: { chave: T; rotulo: string }[]; valor: T; onMudar: (v: T) => void; rotulo: string }) {
+function Segmentos<T extends string>({
+  opcoes,
+  valor,
+  onMudar,
+  rotulo,
+  desligadas,
+}: {
+  opcoes: { chave: T; rotulo: string }[];
+  valor: T;
+  onMudar: (v: T) => void;
+  rotulo: string;
+  /** Sem dado nesse período: cinza e sem clique. */
+  desligadas?: Set<T>;
+}) {
   return (
     <div role="radiogroup" aria-label={rotulo} className="inline-flex rounded-lg bg-neutral-900 p-0.5 text-sm">
       {opcoes.map((o) => (
@@ -291,9 +304,10 @@ function Segmentos<T extends string>({ opcoes, valor, onMudar, rotulo }: { opcoe
           type="button"
           role="radio"
           aria-checked={valor === o.chave}
+          disabled={desligadas?.has(o.chave)}
           onClick={() => onMudar(o.chave)}
-          className={`min-h-[34px] rounded-md px-3 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-            valor === o.chave ? 'bg-neutral-700 text-neutral-50' : 'text-neutral-400 hover:text-neutral-200'
+          className={`min-h-[34px] rounded-md px-3 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:cursor-default disabled:text-neutral-600 ${
+            valor === o.chave ? 'bg-neutral-700 text-neutral-50' : 'text-neutral-400 enabled:hover:text-neutral-200'
           }`}
         >
           {o.rotulo}
@@ -339,7 +353,13 @@ export function PainelEstudo() {
   const p = usePomodoro();
   const { data } = useQuery({ queryKey: ['estudo'], queryFn: api.estudoResumo, refetchInterval: 60_000 });
   const [escolhendo, setEscolhendo] = useState(false);
-  const [periodo, setPeriodo] = useState<Periodo>('hoje');
+  const [escolhido, setPeriodo] = useState<Periodo | null>(null);
+  const comDados = (n?: NumerosEstudo) => !!n && (n.segundosAula >= 60 || n.pomodoros > 0);
+  // Período sem nada registrado fica cinza; sem escolha da pessoa (ou com a escolha
+  // vazia), vale o primeiro que tem dado: abrir o app de manhã não mostra "Hoje" vazio.
+  const desligadas = new Set(PERIODOS.filter((x) => data && !comDados(data[x.chave])).map((x) => x.chave));
+  const periodo: Periodo =
+    escolhido && !desligadas.has(escolhido) ? escolhido : (PERIODOS.find((x) => !desligadas.has(x.chave))?.chave ?? 'hoje');
   const atual = data?.[periodo];
   const aulas = useFatias(atual, 'aula');
   const pomodoros = useFatias(atual, 'pomodoros');
@@ -382,10 +402,7 @@ export function PainelEstudo() {
   return (
     <section aria-label="Estudo" className="mb-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-sm font-semibold text-neutral-300">Estudo</h2>
-          <Segmentos rotulo="Período" opcoes={PERIODOS} valor={periodo} onMudar={setPeriodo} />
-        </div>
+        <Segmentos rotulo="Período" opcoes={PERIODOS} valor={periodo} onMudar={setPeriodo} desligadas={desligadas} />
         {botaoIniciar}
       </div>
       {timer}
