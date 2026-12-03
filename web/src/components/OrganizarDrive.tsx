@@ -35,13 +35,45 @@ function totaisDe(raiz: NoPreviaDrive): Map<string, Totais> {
   return m;
 }
 
-// A mesma ideia do lote de pastas locais: se a raiz tem vídeos soltos, ou se as
-// subpastas dela só têm vídeos diretos (são módulos), a raiz é um curso só. Senão,
-// cada subpasta com vídeo é um curso.
+// Nome de módulo: "01-Início", "Módulo 03", "Aula 2", "Bônus"… É o que separa um
+// curso (os filhos são módulos numerados) de uma pasta de tema ou de autor (os filhos
+// são cursos com nome próprio), já que a profundidade sozinha não diz: no Drive do
+// dono, "Cursos/DevOps/Devops na Nuvem/01-Início/<módulo>/aulas".
+const PARECE_MODULO = /^\s*(\d|m[oó]dulo|aula|semana|parte|cap[ií]tulo|se[cç][aã]o|unidade|etapa|fase|b[oô]nus|extra)/i;
+
+// Desce os níveis até a pasta que é o curso: tem vídeos soltos, ou vídeos só um nível
+// abaixo, ou subpastas que parecem módulos. Pasta que só embrulha outra é pulada.
+// Testado na pasta "Cursos" do dono (12 mil pastas): 47 cursos, cada um no seu tema.
 function sugerir(raiz: NoPreviaDrive, totais: Map<string, Totais>): Set<string> {
   const temVideo = (n: NoPreviaDrive) => (totais.get(n.id)?.videos ?? 0) > 0;
-  if (raiz.videos > 0 || raiz.filhos.every((f) => !f.filhos.some(temVideo))) return new Set([raiz.id]);
-  return new Set(raiz.filhos.filter(temVideo).map((f) => f.id));
+  const cursos = new Set<string>();
+  const descer = (n: NoPreviaDrive): void => {
+    const comVideo = n.filhos.filter(temVideo);
+    if (n.videos === 0 && comVideo.length === 1) return descer(comVideo[0]);
+    const modulos = comVideo.filter((f) => PARECE_MODULO.test(f.nome)).length;
+    if (n.videos > 0 || comVideo.every((f) => !f.filhos.some(temVideo)) || modulos * 2 >= comVideo.length) cursos.add(n.id);
+    else comVideo.forEach(descer);
+  };
+  if (temVideo(raiz)) descer(raiz);
+  return cursos;
+}
+
+const normalizar = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .trim()
+    .toLowerCase();
+
+// A categoria de um curso: a pasta de tema em que ele mora (o primeiro nível abaixo da
+// pasta escolhida; sendo filho direto dela, a própria pasta escolhida). Valor
+// `nova:<nome>` quando ainda não há categoria com esse nome: ela é criada ao salvar.
+function temaDe(id: string, raiz: NoPreviaDrive, pais: Map<string, string>, nomes: Map<string, string>): string | null {
+  if (id === raiz.id) return null;
+  const caminho: string[] = [];
+  for (let p = pais.get(id); p; p = pais.get(p)) caminho.unshift(p);
+  const tema = caminho.length === 1 ? caminho[0] : caminho[1];
+  return nomes.get(tema) ?? null;
 }
 
 const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
@@ -80,7 +112,22 @@ export default function OrganizarDrive({
     if (arvore) andar(arvore);
     return m;
   }, [arvore]);
-  const categoriaPadrao = categoriaId ?? categorias?.[0]?.id ?? '';
+  const nomesOriginais = useMemo(() => {
+    const m = new Map<string, string>();
+    const andar = (n: NoPreviaDrive) => (m.set(n.id, n.nome), n.filhos.forEach(andar));
+    if (arvore) andar(arvore);
+    return m;
+  }, [arvore]);
+  const categoriaPadrao = categoriaId ?? categorias?.[0]?.id ?? 'nova:Geral';
+  const sugestaoDeCategoria = (id: string): string => {
+    const tema = arvore ? temaDe(id, arvore, pais, nomesOriginais) : null;
+    if (!tema) return categoriaPadrao;
+    const igual = categorias?.find((c) => normalizar(c.name) === normalizar(tema));
+    return igual ? igual.id : `nova:${tema.trim()}`;
+  };
+  const categoriaDoCurso = (id: string): string => categoriaDe[id] ?? sugestaoDeCategoria(id);
+  // As opções do seletor: as categorias que existem e as novas que algum curso usa.
+  const novas = [...new Set([...cursos].map(sugestaoDeCategoria).filter((v) => v.startsWith('nova:')))];
 
   // Abre a leitura (com o login do Google, se faltar) e consulta até ela terminar.
   useEffect(() => {
@@ -222,21 +269,26 @@ export default function OrganizarDrive({
   const aplicar = async () => {
     if (!previaId || !arvore || !cursos.size) return;
     setErro(null);
-    let cat = categoriaPadrao;
-    if (!cat) {
-      // Sem categoria nenhuma ainda: nasce "Geral", como no resto do app.
-      try {
-        cat = (await api.createCollection('Geral')).id;
-        void qc.invalidateQueries({ queryKey: ['collections'] });
-      } catch {
-        return setErro('google');
+    // As categorias novas (temas do Drive sem categoria igual no app) nascem agora.
+    const escolha = new Map([...cursos].map((id) => [id, categoriaDoCurso(id)]));
+    const ids = new Map<string, string>();
+    try {
+      for (const v of new Set(escolha.values())) {
+        if (v.startsWith('nova:')) ids.set(v, (await api.createCollection(v.slice(5))).id);
       }
+      if (ids.size) void qc.invalidateQueries({ queryKey: ['collections'] });
+    } catch {
+      return setErro('google');
     }
+    const categoriaFinal = (id: string) => {
+      const v = escolha.get(id)!;
+      return ids.get(v) ?? v;
+    };
     const achar = (id: string, n: NoPreviaDrive): NoPreviaDrive | null =>
       n.id === id ? n : n.filhos.reduce<NoPreviaDrive | null>((r, f) => r ?? achar(id, f), null);
     try {
       await api.drivePreviaAplicar(previaId, {
-        cursos: [...cursos].map((id) => ({ id, nome: nomeDe(achar(id, arvore)!), categoriaId: categoriaDe[id] ?? cat })),
+        cursos: [...cursos].map((id) => ({ id, nome: nomeDe(achar(id, arvore)!), categoriaId: categoriaFinal(id) })),
         nomes,
         excluidos: [...excluidos],
       });
@@ -350,17 +402,22 @@ export default function OrganizarDrive({
             </div>
           </div>
 
-          {ehCurso && categorias && categorias.length > 1 && (
+          {ehCurso && (
             <select
-              value={categoriaDe[n.id] ?? categoriaPadrao}
+              value={categoriaDoCurso(n.id)}
               onChange={(e) => setCategoriaDe((m) => ({ ...m, [n.id]: e.target.value }))}
               aria-label={`Categoria de ${nomeDe(n)}`}
               className="max-w-[10rem] shrink-0 rounded-lg border border-neutral-700 bg-neutral-800 px-2 py-1 text-sm text-neutral-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              {categorias.map((c) => (
+              {categorias?.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.emoji ? `${c.emoji} ` : ''}
                   {c.name}
+                </option>
+              ))}
+              {novas.map((v) => (
+                <option key={v} value={v}>
+                  Nova: {v.slice(5)}
                 </option>
               ))}
             </select>

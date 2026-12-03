@@ -179,8 +179,9 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   local. Colar o link cria o curso assim que a raiz responde; a listagem continua em segundo plano
   (`importacaoDrive`). **Pela interface, a pasta passa antes por "Organizar antes de importar"**
   (`OrganizarDrive.tsx`, `drive/espelho.ts`, `/api/drive/previa`): a árvore de pastas é lida em segundo
-  plano, a pessoa marca o que é curso (sugestão igual ao lote local), renomeia, deixa pastas de fora e
-  escolhe a categoria. Ao salvar, o app monta no Drive dela a **pasta espelho**
+  plano, a pessoa marca o que é curso, renomeia, deixa pastas de fora e escolhe a categoria. A sugestão
+  desce até a pasta cujas subpastas parecem módulos ("01-…", "Módulo…", `PARECE_MODULO`) e sugere como
+  categoria a pasta de tema (o primeiro nível abaixo da escolhida), criando a que não existe. Ao salvar, o app monta no Drive dela a **pasta espelho**
   `Astroflix/<Categoria>/<Curso>/<Módulo>/` com **atalhos** para os originais (escopo `drive.file`, que
   só alcança o que o app criou; os originais nunca são tocados) e cria um curso por pasta, lendo o
   espelho: o walk usa o nome do atalho e o id do alvo, então os nomes dados viram os módulos e o vídeo

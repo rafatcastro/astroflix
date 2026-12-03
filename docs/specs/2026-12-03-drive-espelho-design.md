@@ -99,7 +99,12 @@ Docs: atualizar o trecho do `drive/` no `AGENTS.md` (pré-visualização, espelh
 e gravar este desenho em `docs/specs/2026-12-03-drive-espelho-design.md`.
 
 ## Deixado para o construtor
-- Heurística exata da sugestão inicial (alinhar com o lote local).
+- Heurística da sugestão inicial. *Decidido no teste com a pasta "Cursos" do dono (12.532 pastas,
+  21.924 vídeos):* a regra do lote local marcava os temas (DevOps, InfoSec) como cursos, e a de
+  profundidade dividia cursos com submódulos (825 "cursos"). Ficou: desce até a pasta com vídeos soltos,
+  vídeos só um nível abaixo ou subpastas que parecem módulos ("01-…", "Módulo…", "Aula…"); pasta que só
+  embrulha outra é pulada. Resultado: 47 cursos. A categoria sugerida é a pasta de tema (primeiro nível
+  abaixo da escolhida), casada pelo nome com as categorias do app ou criada ao salvar ("Nova: DevOps").
 - Nome em conflito dentro do espelho (dois cursos com o mesmo nome na categoria): sufixo ` (2)`.
 - Se a pasta `Astroflix` for apagada pela pessoa: recriar no próximo salvar; cursos antigos ficam
   apontando para o espelho apagado (aviso de sem-acesso que já existe).
