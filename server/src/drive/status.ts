@@ -7,6 +7,7 @@ const STATUS: Partial<Record<TipoFalha, number>> = {
   'nao-autorizado': 401,
   'nao-e-pasta': 400,
   'link-invalido': 400,
+  'sem-permissao-escrita': 403,
 };
 
 // Um lugar só decide qual status HTTP cada falha do Drive vira, para rescan,

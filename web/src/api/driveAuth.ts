@@ -13,6 +13,10 @@ export const TEXTOS_ERRO_DRIVE: Record<string, string> = {
   'sem-espaco': 'Não há espaço no disco para o próximo arquivo (o app deixa 2 GB livres). Libere espaço ou troque a pasta em Configurações → Armazenamento, e clique em Continuar.',
   'nao-e-pdf': 'Esse link não é de um PDF nem de uma pasta. Cole o link de um PDF ou de uma pasta do Google Drive.',
   carregando: 'A pasta ainda está sendo lida. Espere terminar e tente de novo.',
+  'sem-permissao-escrita': 'Para criar a pasta organizada no seu Drive, o Astroflix precisa de uma permissão nova do Google.',
+  'curso-dentro-de-curso': 'Um curso não pode ficar dentro de outro. Desmarque um dos dois.',
+  'sem-cursos': 'Marque ao menos uma pasta como curso.',
+  'nao-encontrada': 'A leitura da pasta expirou. Feche e abra de novo.',
   'sem-credenciais': 'Esta versão do Astroflix foi gerada sem o app do Google. Instale a versão oficial pela página de releases.',
 };
 

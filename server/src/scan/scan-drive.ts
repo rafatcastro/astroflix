@@ -6,6 +6,7 @@ import type { ClienteDrive } from '../drive/api';
 import type { Fetch, LinkDrive } from '../drive/tipos';
 import { walkDrive, type ArquivoRemoto, type WalkDriveResult } from '../drive/walk';
 import { FalhaDrive } from '../drive/tipos';
+import { origemDoEspelho, sincronizarNovos } from '../drive/espelho';
 import { gravarCapaAtomico, lessonThumbPath } from '../media/thumbs';
 import { podeTentarCapa, registrarFalhaDeCapa } from '../media/fila-capas';
 import { deriveCourse } from './derive';
@@ -219,6 +220,16 @@ export async function reconcileDriveCourse(
     .prepare('SELECT root_path, structure, drive_folder_id FROM courses WHERE id=?')
     .get(courseId) as { root_path: string; structure: string; drive_folder_id: string | null } | undefined;
   if (!course?.drive_folder_id) throw new Error('curso-sem-pasta-do-drive');
+
+  // Curso da pasta espelho: o arquivo que chegou depois na pasta original ganha o
+  // atalho antes da leitura, para entrar como aula. Falhar aqui (sem a permissão de
+  // escrita, rede) não impede o re-escaneio do que já está no espelho.
+  try {
+    const origem = await origemDoEspelho(deps.cliente, course.drive_folder_id);
+    if (origem) await sincronizarNovos(deps.cliente, course.drive_folder_id, origem);
+  } catch {
+    // segue com o que o espelho tem
+  }
 
   const { videos, materials } = await walkDrive(deps.cliente, course.drive_folder_id);
   const derived = deriveCourse(videos);

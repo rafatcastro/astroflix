@@ -6,6 +6,8 @@ import { parseLinkDrive } from '../drive/link';
 import { statusDaFalha } from '../drive/status';
 import { credenciaisGoogle } from '../drive/credenciais';
 import { createCourseFromDrive } from '../scan/scan-drive';
+import { randomUUID } from 'node:crypto';
+import { aplicarEspelho, lerArvore, type NoPrevia, type PastaOrigem } from '../drive/espelho';
 
 const PASTA = 'application/vnd.google-apps.folder';
 const PDF = 'application/pdf';
@@ -56,6 +58,175 @@ export async function driveRoutes(app: FastifyInstance, opts: { db: Db; drive: S
       }
       return reply.code(statusDaFalha(e.tipo)).send({ error: e.tipo });
     }
+  });
+
+  // Pré-visualização de uma pasta do Drive antes de importar: a árvore é lida em
+  // segundo plano (pasta grande leva minutos) e a janela pergunta o estado, como na
+  // descoberta de links. Ao aplicar, monta a pasta espelho e cria um curso por pasta
+  // marcada como curso. Só em memória: fechar o app no meio deixa o espelho pela
+  // metade, e aplicar de novo completa sem duplicar.
+  interface Previa {
+    link: { folderId: string; resourceKey: string | null };
+    fase: 'lendo' | 'pronta' | 'aplicando' | 'concluida' | 'erro';
+    pastasLidas: number;
+    arvore: NoPrevia | null;
+    pastas: Map<string, PastaOrigem>;
+    erro: string | null;
+    feitos: number;
+    total: number;
+    cursos: Array<{ id: string; titulo: string }>;
+    criadaEm: number;
+  }
+  const previas = new Map<string, Previa>();
+  const VIDA_PREVIA_MS = 6 * 60 * 60_000;
+
+  const pedirLogin = (req: FastifyRequest, reply: import('fastify').FastifyReply) => {
+    try {
+      return reply.code(401).send({ precisaAutorizar: true, url: drive.auth.iniciar(redirectDe(req)) });
+    } catch (e) {
+      if (e instanceof FalhaDrive) return reply.code(503).send({ error: 'sem-credenciais' });
+      throw e;
+    }
+  };
+
+  app.post('/api/drive/previa', async (req, reply) => {
+    const texto = (req.body as { link?: unknown } | undefined)?.link;
+    const link = typeof texto === 'string' ? parseLinkDrive(texto) : null;
+    if (!link) return reply.code(400).send({ error: 'link-invalido' });
+    // O espelho é criado no Drive da pessoa: sem a conta Google conectada não há onde.
+    if (!drive.auth.status().conectado) return pedirLogin(req, reply);
+
+    const cliente = drive.cliente(link.resourceKey ? `${link.folderId}/${link.resourceKey}` : null);
+    // A raiz responde antes de voltar: "sem acesso" e "não é pasta" aparecem na hora.
+    try {
+      const raiz = await cliente.getArquivo(link.folderId);
+      if (raiz.mimeType !== PASTA) return reply.code(400).send({ error: 'nao-e-pasta' });
+    } catch (e) {
+      if (!(e instanceof FalhaDrive)) throw e;
+      return reply.code(statusDaFalha(e.tipo)).send({ error: e.tipo });
+    }
+
+    for (const [k, v] of previas) if (Date.now() - v.criadaEm > VIDA_PREVIA_MS) previas.delete(k);
+    const id = randomUUID();
+    const p: Previa = {
+      link,
+      fase: 'lendo',
+      pastasLidas: 0,
+      arvore: null,
+      pastas: new Map(),
+      erro: null,
+      feitos: 0,
+      total: 0,
+      cursos: [],
+      criadaEm: Date.now(),
+    };
+    previas.set(id, p);
+    lerArvore(cliente, link.folderId, (n) => {
+      p.pastasLidas = n;
+    }).then(
+      (r) => {
+        p.arvore = r.arvore;
+        p.pastas = r.pastas;
+        p.fase = 'pronta';
+      },
+      (e) => {
+        p.erro = e instanceof FalhaDrive ? e.tipo : 'sem-conexao';
+        p.fase = 'erro';
+      },
+    );
+    return reply.code(201).send({ id });
+  });
+
+  app.get('/api/drive/previa/:id', async (req, reply) => {
+    const p = previas.get((req.params as { id: string }).id);
+    if (!p) return reply.code(404).send({ error: 'nao-encontrada' });
+    return {
+      fase: p.fase,
+      pastasLidas: p.pastasLidas,
+      arvore: p.arvore,
+      erro: p.erro,
+      feitos: p.feitos,
+      total: p.total,
+      cursos: p.cursos,
+    };
+  });
+
+  app.delete('/api/drive/previa/:id', async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const p = previas.get(id);
+    if (p && p.fase !== 'aplicando') previas.delete(id);
+    return reply.code(204).send();
+  });
+
+  app.post('/api/drive/previa/:id/aplicar', async (req, reply) => {
+    const p = previas.get((req.params as { id: string }).id);
+    if (!p) return reply.code(404).send({ error: 'nao-encontrada' });
+    if (p.fase === 'lendo' || p.fase === 'aplicando') return reply.code(409).send({ error: 'carregando' });
+    if (!p.arvore) return reply.code(409).send({ error: p.erro ?? 'google' });
+
+    const b = (req.body ?? {}) as { cursos?: unknown; nomes?: unknown; excluidos?: unknown };
+    const pai = new Map<string, string>();
+    for (const [id, pasta] of p.pastas) for (const s of pasta.pastas) pai.set(s, id);
+    const ehDescendente = (id: string, de: string) => {
+      for (let a = pai.get(id); a; a = pai.get(a)) if (a === de) return true;
+      return false;
+    };
+
+    if (!Array.isArray(b.cursos) || b.cursos.length === 0) return reply.code(400).send({ error: 'sem-cursos' });
+    const cursos: Array<{ origemId: string; nome: string; categoria: { id: string; nome: string } }> = [];
+    for (const c of b.cursos as Array<Record<string, unknown>>) {
+      const origemId = typeof c?.id === 'string' ? c.id : '';
+      const nome = typeof c?.nome === 'string' ? c.nome.trim() : '';
+      const cat = typeof c?.categoriaId === 'string'
+        ? (db.prepare('SELECT id, name FROM collections WHERE id=?').get(c.categoriaId) as { id: string; name: string } | undefined)
+        : undefined;
+      if (!p.pastas.has(origemId) || !nome || !cat) return reply.code(400).send({ error: 'curso-invalido' });
+      cursos.push({ origemId, nome, categoria: { id: cat.id, nome: cat.name } });
+    }
+    // Curso dentro de curso duplicaria as aulas (o de dentro já é módulo do de fora).
+    for (const a of cursos) for (const c of cursos) {
+      if (a !== c && (a.origemId === c.origemId || ehDescendente(a.origemId, c.origemId))) {
+        return reply.code(400).send({ error: 'curso-dentro-de-curso' });
+      }
+    }
+    const nomes = new Map<string, string>();
+    if (b.nomes && typeof b.nomes === 'object') {
+      for (const [k, v] of Object.entries(b.nomes as Record<string, unknown>)) {
+        if (p.pastas.has(k) && typeof v === 'string' && v.trim()) nomes.set(k, v.trim());
+      }
+    }
+    const excluidos = new Set(Array.isArray(b.excluidos) ? (b.excluidos as unknown[]).filter((x): x is string => typeof x === 'string') : []);
+
+    p.fase = 'aplicando';
+    p.erro = null;
+    p.feitos = 0;
+    p.total = 0;
+    p.cursos = [];
+    const cliente = drive.cliente(p.link.resourceKey ? `${p.link.folderId}/${p.link.resourceKey}` : null);
+    void (async () => {
+      try {
+        const feitos = await aplicarEspelho(cliente, p.pastas, { cursos, nomes, excluidos }, (f, t) => {
+          p.feitos = f;
+          p.total = t;
+        });
+        for (const f of feitos) {
+          const { id } = await createCourseFromDrive(
+            db,
+            drive.ingestao(null),
+            { folderId: f.espelhoId, resourceKey: null },
+            `https://drive.google.com/drive/folders/${f.espelhoId}`,
+          );
+          db.prepare('UPDATE courses SET collection_id=? WHERE id=?').run(f.categoriaId, id);
+          const t = db.prepare('SELECT title FROM courses WHERE id=?').get(id) as { title: string } | undefined;
+          p.cursos.push({ id, titulo: t?.title ?? '' });
+        }
+        p.fase = 'concluida';
+      } catch (e) {
+        p.erro = e instanceof FalhaDrive ? e.tipo : 'sem-conexao';
+        p.fase = 'erro';
+      }
+    })();
+    return reply.code(202).send({ ok: true });
   });
 
   // O seletor de PDFs do Drive: pastas e PDFs de "Meu Drive", de "Compartilhados

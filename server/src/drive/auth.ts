@@ -2,7 +2,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Db } from '../db/index';
 import { FalhaDrive, type CredenciaisGoogle, type Fetch } from './tipos';
 
-export const ESCOPOS: string[] = ['https://www.googleapis.com/auth/drive.readonly', 'openid', 'email'];
+// drive.file: só para a pasta espelho ("Astroflix/…" no Drive da pessoa). Ele só
+// alcança o que o próprio app criou, então os arquivos dela continuam só leitura.
+export const ESCOPO_ESPELHO = 'https://www.googleapis.com/auth/drive.file';
+export const ESCOPOS: string[] = ['https://www.googleapis.com/auth/drive.readonly', ESCOPO_ESPELHO, 'openid', 'email'];
 
 const URL_AUTORIZAR = 'https://accounts.google.com/o/oauth2/v2/auth';
 const URL_TOKEN = 'https://oauth2.googleapis.com/token';

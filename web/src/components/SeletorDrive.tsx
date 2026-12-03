@@ -33,6 +33,7 @@ export default function SeletorDrive({
   onClose,
   onColarLink,
   aoAdicionar,
+  aoOrganizar,
 }: {
   modo?: 'pdfs' | 'curso';
   categoriaId?: string;
@@ -40,6 +41,8 @@ export default function SeletorDrive({
   /** Para o que não aparece na lista (link de outra pessoa que não foi aberto): o diálogo do link. */
   onColarLink: () => void;
   aoAdicionar?: (r: ResultadoAdicionarPdfs) => void;
+  /** Curso: a pasta escolhida abre "Organizar antes de importar" em vez de virar curso direto. */
+  aoOrganizar?: (link: string) => void;
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -131,6 +134,7 @@ export default function SeletorDrive({
 
   // Curso: a pasta escolhida vira o curso, como colar o link dela.
   async function usarPasta(n: Nivel) {
+    if (aoOrganizar) return aoOrganizar(linkDe({ id: n.id, tipo: 'pasta', resourceKey: n.resourceKey }));
     setAdicionando(true);
     setErro(null);
     const r = await api.driveCriarCurso(linkDe({ id: n.id, tipo: 'pasta', resourceKey: n.resourceKey }));

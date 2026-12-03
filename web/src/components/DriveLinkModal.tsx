@@ -12,10 +12,13 @@ export default function DriveLinkModal({
   onClose,
   categoriaId,
   pdfs,
+  aoOrganizar,
 }: {
   onClose: () => void;
   categoriaId?: string;
   pdfs?: { aoAdicionar: (r: ResultadoAdicionarPdfs) => void };
+  /** Curso: em vez de criar direto, abre "Organizar antes de importar" com o link. */
+  aoOrganizar?: (link: string) => void;
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -57,6 +60,7 @@ export default function DriveLinkModal({
 
   const enviar = async () => {
     if (!link.trim() || busy) return;
+    if (!pdfs && aoOrganizar) return aoOrganizar(link.trim());
     setBusy(true);
     setErro(null);
     setUrlAuth(null);

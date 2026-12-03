@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Db } from '../db';
 import type { CredenciaisGoogle, Fetch } from '../drive/tipos';
-import { ESCOPOS } from '../drive/auth';
+import { ESCOPOS, ESCOPO_ESPELHO } from '../drive/auth';
 import { FalhaNuvem, type ClienteSupabase, type SessaoSupabase } from './cliente';
 
 // A conta do Astroflix: login com Google (o mesmo cliente OAuth e o mesmo PKCE
@@ -139,7 +139,7 @@ export function criarServicosConta(deps: {
         response_type: 'code',
         // O Drive vem junto, logo na entrada, para a pessoa não ter de autorizar de novo
         // na primeira importação. Offline: o Drive precisa do refresh token.
-        scope: `openid email profile ${ESCOPOS[0]}`,
+        scope: `openid email profile ${ESCOPOS[0]} ${ESCOPO_ESPELHO}`,
         access_type: 'offline',
         include_granted_scopes: 'true',
         code_challenge: createHash('sha256').update(verifier).digest('base64url'),

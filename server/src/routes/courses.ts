@@ -14,6 +14,8 @@ import { ehPlaylist, exportarPlaylist, importacaoLink, manifestoDoCurso, nomeDoM
 import { adotarArquivosDaPasta, apagarBaixados, aulasBaixadas, pastaConectada } from '../armazenamento';
 import { apagarCacheDoCurso } from '../cache-aulas';
 import type { ServicosDrive } from '../drive/servicos';
+import { moverParaCategoria, origemDoEspelho } from '../drive/espelho';
+import { resourceKeyDoCurso } from '../drive/status';
 
 // Só os três valores conhecidos saem na API; qualquer outra coisa é curso local.
 const origemPublica = (s: unknown): 'local' | 'drive' | 'telegram' => (s === 'drive' || s === 'telegram' ? s : 'local');
@@ -413,6 +415,20 @@ export async function coursesRoutes(app: FastifyInstance, opts: { db: Db; config
     if (b.archived !== undefined) { sets.push('archived=@archived'); params.archived = b.archived ? 1 : 0; }
     if (b.collectionId !== undefined) { sets.push('collection_id=@collection_id'); params.collection_id = b.collectionId; }
     if (sets.length) db.prepare(`UPDATE courses SET ${sets.join(', ')}, updated_at=@now WHERE id=@id`).run(params);
+    // Curso da pasta espelho: a pasta dele no Drive vai junto para a categoria nova.
+    // Em segundo plano e sem erro para a pessoa: a categoria no app já mudou.
+    if (b.collectionId && drive) {
+      const c = db
+        .prepare('SELECT c.source, c.drive_folder_id, c.drive_resource_key, k.id AS cat, k.name FROM courses c JOIN collections k ON k.id = c.collection_id WHERE c.id=?')
+        .get(id) as { source: string; drive_folder_id: string | null; drive_resource_key: string | null; cat: string; name: string } | undefined;
+      if (c?.source === 'drive' && c.drive_folder_id) {
+        const cliente = drive.cliente(resourceKeyDoCurso(c.drive_folder_id, c.drive_resource_key));
+        const pasta = c.drive_folder_id;
+        void origemDoEspelho(cliente, pasta)
+          .then((origem) => (origem ? moverParaCategoria(cliente, pasta, { id: c.cat, nome: c.name }) : undefined))
+          .catch(() => {});
+      }
+    }
     return { ok: true };
   });
 

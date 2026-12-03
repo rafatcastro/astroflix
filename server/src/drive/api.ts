@@ -11,6 +11,8 @@ export interface ArquivoDrive {
   videoMediaMetadata?: { durationMillis?: string };
   shortcutDetails?: { targetId: string; targetMimeType: string };
   resourceKey?: string;
+  appProperties?: Record<string, string>;
+  parents?: string[];
 }
 
 export interface DepsCliente {
@@ -29,12 +31,21 @@ export interface ClienteDrive {
   /** Listagem por consulta livre do Drive (o seletor usa `sharedWithMe`). */
   listar(q: string): Promise<ArquivoDrive[]>;
   baixar(id: string, range: string | undefined, signal?: AbortSignal): Promise<Response>;
+  // Escrita, só para a pasta espelho (escopo drive.file: o app só mexe no que ele criou).
+  /** Itens de uma pasta com as marcas do espelho (`appProperties`), sem resolver atalhos. */
+  listarComMarcas(q: string): Promise<ArquivoDrive[]>;
+  criarPasta(nome: string, pai: string | null, marcas: Record<string, string>): Promise<ArquivoDrive>;
+  criarAtalho(nome: string, alvoId: string, pai: string, marcas: Record<string, string>): Promise<ArquivoDrive>;
+  renomear(id: string, nome: string): Promise<void>;
+  mover(id: string, novoPai: string): Promise<void>;
 }
 
 export const CAMPOS_ARQUIVO =
-  'id,name,mimeType,size,modifiedTime,createdTime,thumbnailLink,videoMediaMetadata,shortcutDetails,resourceKey';
+  'id,name,mimeType,size,modifiedTime,createdTime,thumbnailLink,videoMediaMetadata,shortcutDetails,resourceKey,appProperties';
 
 const BASE = 'https://www.googleapis.com/drive/v3/files';
+const PASTA = 'application/vnd.google-apps.folder';
+const ATALHO = 'application/vnd.google-apps.shortcut';
 const MAX_TENTATIVAS = 6;
 const RATE_LIMIT = new Set(['rateLimitExceeded', 'userRateLimitExceeded']);
 
@@ -74,7 +85,7 @@ export function criarClienteDrive(deps: DepsCliente): ClienteDrive {
   // (download), repetir reiniciaria o stream no meio do vídeo.
   async function requisitar(
     url: URL,
-    opts: { range?: string; signal?: AbortSignal; aceitar?: number[]; semTimeout?: boolean } = {},
+    opts: { range?: string; signal?: AbortSignal; aceitar?: number[]; semTimeout?: boolean; metodo?: 'POST' | 'PATCH'; corpo?: unknown } = {},
   ): Promise<Response> {
     const aceitar = opts.aceitar ?? [];
     let renovou = false;
@@ -93,6 +104,7 @@ export function criarClienteDrive(deps: DepsCliente): ClienteDrive {
       else if (deps.apiKey) u.searchParams.set('key', deps.apiKey);
       if (opts.range) headers.Range = opts.range;
       if (deps.resourceKeys) headers['X-Goog-Drive-Resource-Keys'] = deps.resourceKeys;
+      if (opts.corpo !== undefined) headers['Content-Type'] = 'application/json';
 
       let falha: FalhaDrive | null = null;
       try {
@@ -101,7 +113,12 @@ export function criarClienteDrive(deps: DepsCliente): ClienteDrive {
           (x): x is AbortSignal => !!x,
         );
         const signal = sinais.length > 1 ? AbortSignal.any(sinais) : sinais[0];
-        const res = await deps.fetch(u, { headers, signal });
+        const res = await deps.fetch(u, {
+          headers,
+          signal,
+          method: opts.metodo ?? 'GET',
+          body: opts.corpo === undefined ? undefined : JSON.stringify(opts.corpo),
+        });
         if (res.ok || aceitar.includes(res.status)) return res;
 
         if (res.status === 401) {
@@ -115,6 +132,10 @@ export function criarClienteDrive(deps: DepsCliente): ClienteDrive {
         const razao = await motivo(res);
         if (res.status === 429 || res.status >= 500 || (res.status === 403 && razao && RATE_LIMIT.has(razao))) {
           falha = new FalhaDrive('google', res.status);
+        } else if (res.status === 403 && razao === 'insufficientPermissions') {
+          // O token não tem o escopo de escrita (login feito antes da pasta espelho
+          // existir): "sem acesso" mandaria pedir acesso ao dono, que não é o caso.
+          throw new FalhaDrive('sem-permissao-escrita', 403);
         } else if (res.status === 403 && razao === 'downloadQuotaExceeded') {
           throw new FalhaDrive('cota-esgotada', 403);
         } else if (res.status === 404 || res.status === 403) {
@@ -158,7 +179,51 @@ export function criarClienteDrive(deps: DepsCliente): ClienteDrive {
       return this.listar(`'${pastaId}' in parents and trashed=false`);
     },
 
-    async listar(q) {
+    listar(q) {
+      return listarCom(q, CAMPOS_ARQUIVO);
+    },
+
+    // 416 volta como Response normal: a rota decide como repassá-lo ao player.
+    baixar(id, range, signal) {
+      return requisitar(urlArquivos(id, { alt: 'media' }), { range, signal, aceitar: [416], semTimeout: true });
+    },
+
+    listarComMarcas(q) {
+      return listarCom(q, 'id,name,mimeType,appProperties,shortcutDetails,parents');
+    },
+
+    async criarPasta(nome, pai, marcas) {
+      const res = await requisitar(urlArquivos('', { fields: 'id,name,mimeType,appProperties' }), {
+        metodo: 'POST',
+        corpo: { name: nome, mimeType: PASTA, parents: pai ? [pai] : undefined, appProperties: marcas },
+      });
+      return (await res.json()) as ArquivoDrive;
+    },
+
+    async criarAtalho(nome, alvoId, pai, marcas) {
+      const res = await requisitar(urlArquivos('', { fields: 'id,name,mimeType,appProperties' }), {
+        metodo: 'POST',
+        corpo: { name: nome, mimeType: ATALHO, parents: [pai], shortcutDetails: { targetId: alvoId }, appProperties: marcas },
+      });
+      return (await res.json()) as ArquivoDrive;
+    },
+
+    async renomear(id, nome) {
+      await requisitar(urlArquivos(id, { fields: 'id' }), { metodo: 'PATCH', corpo: { name: nome } });
+    },
+
+    async mover(id, novoPai) {
+      const res = await requisitar(urlArquivos(id, { fields: 'parents' }));
+      const { parents = [] } = (await res.json()) as { parents?: string[] };
+      if (parents.length === 1 && parents[0] === novoPai) return;
+      const params: Record<string, string> = { fields: 'id', addParents: novoPai };
+      const tirar = parents.filter((p) => p !== novoPai);
+      if (tirar.length) params.removeParents = tirar.join(',');
+      await requisitar(urlArquivos(id, params), { metodo: 'PATCH', corpo: {} });
+    },
+  };
+
+  async function listarCom(q: string, campos: string): Promise<ArquivoDrive[]> {
       const todos: ArquivoDrive[] = [];
       let pagina: string | undefined;
       do {
@@ -166,7 +231,7 @@ export function criarClienteDrive(deps: DepsCliente): ClienteDrive {
           includeItemsFromAllDrives: 'true',
           pageSize: '1000',
           q,
-          fields: `nextPageToken,files(${CAMPOS_ARQUIVO})`,
+          fields: `nextPageToken,files(${campos})`,
         };
         if (pagina) params.pageToken = pagina;
         const res = await requisitar(urlArquivos('', params));
@@ -175,11 +240,5 @@ export function criarClienteDrive(deps: DepsCliente): ClienteDrive {
         pagina = corpo.nextPageToken;
       } while (pagina);
       return todos;
-    },
-
-    // 416 volta como Response normal: a rota decide como repassá-lo ao player.
-    baixar(id, range, signal) {
-      return requisitar(urlArquivos(id, { alt: 'media' }), { range, signal, aceitar: [416], semTimeout: true });
-    },
-  };
+  }
 }

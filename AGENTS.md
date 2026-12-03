@@ -177,7 +177,19 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   mapeiam os erros, `credenciais` resolve a precedência acima e `servicos` monta tudo para as rotas.
   `routes/drive.ts` expõe a API e `scan/scan-drive.ts` ingere a pasta como `scan-course` faz com a
   local. Colar o link cria o curso assim que a raiz responde; a listagem continua em segundo plano
-  (`importacaoDrive`). **Downloads** (`drive/baixar.ts`, Drive e Telegram, uma fila só), dois
+  (`importacaoDrive`). **Pela interface, a pasta passa antes por "Organizar antes de importar"**
+  (`OrganizarDrive.tsx`, `drive/espelho.ts`, `/api/drive/previa`): a árvore de pastas é lida em segundo
+  plano, a pessoa marca o que é curso (sugestão igual ao lote local), renomeia, deixa pastas de fora e
+  escolhe a categoria. Ao salvar, o app monta no Drive dela a **pasta espelho**
+  `Astroflix/<Categoria>/<Curso>/<Módulo>/` com **atalhos** para os originais (escopo `drive.file`, que
+  só alcança o que o app criou; os originais nunca são tocados) e cria um curso por pasta, lendo o
+  espelho: o walk usa o nome do atalho e o id do alvo, então os nomes dados viram os módulos e o vídeo
+  vem do original. Cada pasta e atalho leva `appProperties.astroflixOrigem` (id do original; a pasta do
+  curso também `astroflixCurso`): aplicar de novo não duplica, e o re-escaneio cria o atalho do
+  arquivo novo da origem (`sincronizarNovos`; subpasta nova não entra sozinha). Mudar o curso de
+  categoria move a pasta dele; renomear a categoria renomeia a dela (em segundo plano, sem erro na tela).
+  Login antigo sem o `drive.file`: o 403 `insufficientPermissions` vira `sem-permissao-escrita` e a
+  tela pede "Dar permissão". O `drive.file` precisa estar na tela de consentimento do Google Cloud. **Downloads** (`drive/baixar.ts`, Drive e Telegram, uma fila só), dois
   pedidos com destinos diferentes. **Abrir uma aula** (`GET /api/lessons/:id` →
   `baixador.pedirAula`) **só baixa quando ela não toca na janela** (`lessons.playable=0`: `.ts`,
   `.mkv`…, ou o `.mp4` em HEVC que falhou no player e pediu `POST /api/lessons/:id/preparar`): só ela

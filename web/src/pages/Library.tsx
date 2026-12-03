@@ -8,6 +8,7 @@ import { formatDuration, percent } from '../lib/format';
 import CourseMenu from '../components/CourseMenu';
 import DriveLinkModal from '../components/DriveLinkModal';
 import SeletorDrive from '../components/SeletorDrive';
+import OrganizarDrive from '../components/OrganizarDrive';
 import MenuAdicionar from '../components/MenuAdicionar';
 import TelegramLinkModal from '../components/TelegramLinkModal';
 import LinkModal from '../components/LinkModal';
@@ -493,6 +494,7 @@ export default function Library({ categoria }: { categoria: string }) {
   );
   const { data: collections } = useCollections();
   const [picking, setPicking] = useState<null | 'drive' | 'drive-link' | 'telegram' | 'link' | 'playlist'>(null);
+  const [organizarDrive, setOrganizarDrive] = useState<string | null>(null);
   // Pasta com vídeo só nas subpastas: um curso com módulos ou uma estante de cursos?
   const [ambigua, setAmbigua] = useState<{ path: string; subpastas: number } | null>(null);
   // Sem o app do Telegram no build nem um próprio nas Configurações, a opção só
@@ -1010,9 +1012,25 @@ export default function Library({ categoria }: { categoria: string }) {
           categoriaId={categoria === SEM ? undefined : categoria}
           onClose={() => setPicking(null)}
           onColarLink={() => setPicking('drive-link')}
+          aoOrganizar={(l) => {
+            setPicking(null);
+            setOrganizarDrive(l);
+          }}
         />
       )}
-      {picking === 'drive-link' && <DriveLinkModal categoriaId={categoria === SEM ? undefined : categoria} onClose={() => setPicking(null)} />}
+      {picking === 'drive-link' && (
+        <DriveLinkModal
+          categoriaId={categoria === SEM ? undefined : categoria}
+          onClose={() => setPicking(null)}
+          aoOrganizar={(l) => {
+            setPicking(null);
+            setOrganizarDrive(l);
+          }}
+        />
+      )}
+      {organizarDrive && (
+        <OrganizarDrive link={organizarDrive} categoriaId={categoria === SEM ? undefined : categoria} onClose={() => setOrganizarDrive(null)} />
+      )}
       {pedidoMover && (
         <ConfirmDialog
           title={`Mover "${pedidoMover.origem.title}" para dentro de "${pedidoMover.destino.title}"?`}

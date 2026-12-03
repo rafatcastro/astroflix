@@ -18,6 +18,7 @@ export interface WalkDriveResult {
 
 const PASTA = 'application/vnd.google-apps.folder';
 const ATALHO = 'application/vnd.google-apps.shortcut';
+const ALVOS_SIMULTANEOS = 4;
 
 // Um nome do Drive pode ter '/' ou '\'. Sem trocar, "A/B" viraria dois
 // segmentos no relPath e o curso ganharia um módulo que não existe.
@@ -122,18 +123,33 @@ export async function walkDrive(
     const arquivos: Item[] = [];
     const pastas: Item[] = [];
 
+    // Os alvos dos atalhos são buscados em paralelo (a pasta espelho é feita só de
+    // atalhos: um por vez, um módulo de 200 aulas levava minutos). A ordem do
+    // resultado continua a da listagem.
+    const alvos = new Map<ArquivoDrive, ArquivoDrive | null>();
+    const atalhos = filhos.filter((f) => !f.name.startsWith('.') && f.mimeType === ATALHO && f.shortcutDetails);
+    let proximo = 0;
+    const resolver = async () => {
+      while (proximo < atalhos.length) {
+        const f = atalhos[proximo++];
+        try {
+          alvos.set(f, await cliente.getArquivo(f.shortcutDetails!.targetId));
+        } catch (e) {
+          // Atalho para algo que a pessoa não pode abrir não deve derrubar o curso.
+          if (e instanceof FalhaDrive && e.tipo === 'sem-acesso') alvos.set(f, null);
+          else throw e;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(ALVOS_SIMULTANEOS, atalhos.length) }, resolver));
+
     for (const f of filhos) {
       if (f.name.startsWith('.')) continue;
       let alvo = f;
       if (f.mimeType === ATALHO) {
-        if (!f.shortcutDetails) continue;
-        try {
-          alvo = await cliente.getArquivo(f.shortcutDetails.targetId);
-        } catch (e) {
-          // Atalho para algo que a pessoa não pode abrir não deve derrubar o curso.
-          if (e instanceof FalhaDrive && e.tipo === 'sem-acesso') continue;
-          throw e;
-        }
+        const a = alvos.get(f);
+        if (!a) continue;
+        alvo = a;
       }
       if (alvo.mimeType !== PASTA && alvo.mimeType.startsWith('application/vnd.google-apps.')) continue;
       const item: Item = {

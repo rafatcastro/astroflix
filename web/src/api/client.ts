@@ -345,6 +345,54 @@ async function driveCriarCurso(link: string): Promise<RespostaDrive> {
   return { tipo: 'erro', erro: corpo.error ?? 'google' };
 }
 
+// Pré-visualização de uma pasta do Drive antes de importar (server/src/drive/espelho.ts).
+export interface NoPreviaDrive {
+  id: string;
+  nome: string;
+  /** Só os diretos da pasta. */
+  videos: number;
+  outros: number;
+  bytes: number;
+  filhos: NoPreviaDrive[];
+}
+export interface EstadoPreviaDrive {
+  fase: 'lendo' | 'pronta' | 'aplicando' | 'concluida' | 'erro';
+  pastasLidas: number;
+  arvore: NoPreviaDrive | null;
+  erro: string | null;
+  feitos: number;
+  total: number;
+  cursos: Array<{ id: string; titulo: string }>;
+}
+export interface PlanoPreviaDrive {
+  cursos: Array<{ id: string; nome: string; categoriaId: string }>;
+  nomes: Record<string, string>;
+  excluidos: string[];
+}
+export type RespostaPreviaDrive = { tipo: 'ok'; id: string } | { tipo: 'autorizar'; url: string } | { tipo: 'erro'; erro: string };
+
+async function drivePrevia(link: string): Promise<RespostaPreviaDrive> {
+  let res: Response;
+  try {
+    res = await fetch('/api/drive/previa', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ link }),
+    });
+  } catch {
+    return { tipo: 'erro', erro: 'sem-conexao' };
+  }
+  let corpo: { id?: string; precisaAutorizar?: boolean; url?: string; error?: string } = {};
+  try {
+    corpo = (await res.json()) as typeof corpo;
+  } catch {
+    // corpo ilegível: cai no erro genérico abaixo
+  }
+  if (res.ok && corpo.id) return { tipo: 'ok', id: corpo.id };
+  if (res.status === 401 && corpo.precisaAutorizar && corpo.url) return { tipo: 'autorizar', url: corpo.url };
+  return { tipo: 'erro', erro: corpo.error ?? 'google' };
+}
+
 export interface TelegramStatus { conectado: boolean; usuario: string | null; credenciais: { apiId: boolean; apiHash: boolean }; }
 export type EstadoLoginTelegram =
   | { fase: 'parado' }
@@ -635,6 +683,11 @@ export const api = {
   apagarFlashcard: (id: string) => jsonFetch<{ anki: EstadoAnki }>(`/api/flashcards/${id}`, { method: 'DELETE' }),
   ankiStatus: () => jsonFetch<{ estado: EstadoAnki; pendentes: number }>('/api/anki/status'),
   driveCriarCurso,
+  drivePrevia,
+  drivePreviaEstado: (id: string) => jsonFetch<EstadoPreviaDrive>(`/api/drive/previa/${id}`),
+  drivePreviaAplicar: (id: string, plano: PlanoPreviaDrive) =>
+    jsonFetch<{ ok: true }>(`/api/drive/previa/${id}/aplicar`, { method: 'POST', body: JSON.stringify(plano) }),
+  drivePreviaDescartar: (id: string) => jsonFetch<void>(`/api/drive/previa/${id}`, { method: 'DELETE' }),
   adicionarPdfsDoDrive,
   driveNavegar,
   driveStatus: () => jsonFetch<DriveStatus>('/api/drive/status'),

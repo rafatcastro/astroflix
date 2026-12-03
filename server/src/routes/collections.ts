@@ -6,6 +6,7 @@ import { transaction, type Db } from '../db';
 import type { AppConfig } from '../config';
 import type { ServicosDrive } from '../drive/servicos';
 import { excluirCurso } from './courses';
+import { renomearCategoria } from '../drive/espelho';
 
 // Categorias (a tabela ainda se chama collections: eram as "bibliotecas" de cursos).
 // Cada uma junta cursos, PDFs e questões, e o menu principal as lista pela última
@@ -81,7 +82,11 @@ export async function collectionsRoutes(app: FastifyInstance, opts: { db: Db; co
     }
     const emoji = emojiDe(b.emoji);
     if (b.emoji !== undefined && emoji === undefined) return reply.code(400).send({ error: 'invalid_emoji' });
-    if (typeof b.name === 'string') db.prepare('UPDATE collections SET name=? WHERE id=?').run(b.name.trim(), id);
+    if (typeof b.name === 'string') {
+      db.prepare('UPDATE collections SET name=? WHERE id=?').run(b.name.trim(), id);
+      // A pasta da categoria no espelho do Drive (se houver) acompanha o nome.
+      if (drive?.auth.status().conectado) void renomearCategoria(drive.cliente(), { id, nome: b.name.trim() }).catch(() => {});
+    }
     if (b.emoji !== undefined) db.prepare('UPDATE collections SET emoji=? WHERE id=?').run(emoji ?? null, id);
     return { ok: true };
   });

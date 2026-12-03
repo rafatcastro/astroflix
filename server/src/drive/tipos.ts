@@ -7,6 +7,7 @@ export type TipoFalha =
   | 'nao-autorizado'
   | 'nao-e-pasta'
   | 'link-invalido'
+  | 'sem-permissao-escrita'
   | 'google';
 
 // O tipo é o que a rota traduz em mensagem para a pessoa; o status HTTP do
