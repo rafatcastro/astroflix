@@ -19,7 +19,7 @@ import path from 'node:path';
 import url from 'node:url';
 
 const raiz = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
-const ARQUIVOS = ['package.json', 'README.md', 'desktop/src-tauri/tauri.conf.json'];
+const ARQUIVOS = ['package.json', 'README.md', 'desktop/src-tauri/tauri.conf.json', 'landing/src/config.ts'];
 
 // O nome do repositório termina em `.git`, `#`, `/`, aspas ou espaço — o
 // lookahead impede que o `.git` de `projeto.git` vire parte do nome.

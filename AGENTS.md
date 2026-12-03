@@ -65,18 +65,21 @@ em que se está (o Node SEA copia o Node da máquina); os outros saem do CI.
 
 ## Comandos
 
-Node >= 22.5 e **pnpm** (gerenciador padrão; `packageManager` no package.json). Monorepo com quatro
-workspaces (`pnpm-workspace.yaml`): `server`, `web`, `desktop` e `extension`. Para o app desktop, também o Rust
+Node >= 22.5 e **pnpm** (gerenciador padrão; `packageManager` no package.json). Monorepo com cinco
+workspaces (`pnpm-workspace.yaml`): `server`, `web`, `desktop`, `extension` e `landing` (página pública para
+deploy na Vercel, configurada em `vercel.json` na raiz e em `landing/vercel.json`). Para o app desktop, também o Rust
 (rustup; no Homebrew ele é keg-only, então `export PATH="$(brew --prefix rustup)/bin:$PATH"`).
 
 ```bash
 pnpm install               # primeira vez
 pnpm dev                   # janela do Tauri sobre o Vite (:5173, /api → :7777) + Fastify, hot reload
+pnpm dev:landing           # landing page em Vite (:5174)
 pnpm build                 # instalador desta máquina em desktop/src-tauri/target/release/bundle
 pnpm build:servidor        # só web → extension → gerar-bundled → tipos do server → esbuild → dist/astroflix.cjs (o CI usa)
 pnpm build:binario         # executável único (Node SEA, ~110 MB) para esta máquina; precisa do build:servidor
+pnpm build:landing         # build estático da landing page em landing/dist (usado pela Vercel)
 pnpm run repo              # audita onde o nome do repositório GitHub aparece (o `pnpm repo` puro é um comando do próprio pnpm)
-pnpm run repo dono/repo    # troca o repositório em package.json, README.md e tauri.conf.json
+pnpm run repo dono/repo    # troca o repositório em package.json, README.md, tauri.conf.json e landing/src/config.ts
 pnpm run schema            # aplica supabase/schema.sql (senha do banco em .env.local: SUPABASE_DB_PASSWORD)
 ```
 

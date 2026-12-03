@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "pnpm install --filter landing... --frozen-lockfile",
+  "buildCommand": "pnpm --filter landing build",
+  "outputDirectory": "landing/dist"
+}
