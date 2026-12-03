@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node 22 + Fastify + node:sqlite, React 18 + TanStack Query + Tailwind, Tauri 2 (Rust), extensão Chrome MV3.
 
-**Spec:** `docs/superpowers/specs/2026-12-01-configuracoes-enxutas-design.md`
+**Spec:** `docs/specs/2026-12-01-configuracoes-enxutas-design.md`
 
 ## Global Constraints
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, Fastify, `node:sqlite`, GramJS, React 18 + TanStack Query.
 
-**Spec:** `docs/superpowers/specs/2026-11-22-arvore-de-modulos-design.md`
+**Spec:** `docs/specs/2026-11-22-arvore-de-modulos-design.md`
 
 ## Global Constraints
 

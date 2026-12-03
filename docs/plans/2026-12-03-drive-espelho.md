@@ -1,5 +1,7 @@
 # Importar do Drive com pré-visualização e pasta espelho
 
+**Spec:** `docs/specs/2026-12-03-drive-espelho-design.md` (o que mudou na implementação está lá).
+
 ## Contexto
 
 Hoje, colar o link de uma pasta grande do Drive (vários cursos dentro) cria **um curso só**, com cada
@@ -54,7 +56,7 @@ e criar atalho para o **arquivo** que ainda não tem. Subpasta nova na origem n�
 
 **Categoria refletida**: mudar o curso de categoria no app move a pasta do curso para
 `Astroflix/<nova>`; renomear a categoria renomeia a pasta dela. Best-effort, em segundo plano,
-falha é ignorada (não trava a UI). Só para cursos com espelho (marca `astroflixCurso`).
+falha só registra (não trava a UI). Só para cursos com espelho (coluna nova).
 
 **Escopo**: acrescentar `https://www.googleapis.com/auth/drive.file` em `ESCOPOS` (`drive/auth.ts:5`)
 e no login da conta (`nuvem/conta.ts:142`). Sessão antiga sem o escopo: ao salvar, o 403
@@ -80,12 +82,10 @@ Servidor:
   `POST /api/drive/previa` (link ou id) → `{ id }`; `GET /api/drive/previa/:id` (estado + árvore);
   `POST /api/drive/previa/:id/aplicar` (papéis, nomes, categorias) → progresso no mesmo GET; ao fim,
   `createCourseFromDrive` para cada pasta espelho de curso + `collection_id`.
-- Sem migração: o curso é reconhecido como espelho em tempo de execução, pela marca
-  `astroflixCurso` na pasta dele (vale em qualquer máquina da conta). Hooks de categoria em
-  `routes/collections.ts` e no `PATCH` do curso. *(Mudou na implementação: o plano previa uma coluna
-  `courses.drive_espelho`, que ficaria só nesta máquina.)*
-- `scan/scan-drive.ts`: em `reconcileDriveCourse`, chamar `sincronizarNovos` quando a pasta tem a marca de curso espelho.
-- `drive/walk.ts`: os alvos dos atalhos de uma pasta são buscados 4 em paralelo (o espelho é só atalhos).
+- `db/schema.ts`: bloco `if (version < 20)` com `courses.drive_espelho INTEGER NOT NULL DEFAULT 0`
+  (só local; o espelho em si mora no Drive). Hooks de categoria em `routes/collections.ts` e no
+  `PATCH` do curso.
+- `scan/scan-drive.ts`: em `reconcileDriveCourse`, chamar `sincronizarNovos` quando `drive_espelho=1`.
 
 Interface:
 - `web/src/components/OrganizarDrive.tsx` (novo): a árvore com papel, nome, categoria, contagens,
@@ -96,7 +96,7 @@ Interface:
 - `api/client.ts` + `api/hooks.ts`: DTOs e chamadas novas.
 
 Docs: atualizar o trecho do `drive/` no `AGENTS.md` (pré-visualização, espelho, escopo `drive.file`)
-e gravar este desenho em `docs/superpowers/specs/2026-12-03-drive-espelho-design.md`.
+e gravar este desenho em `docs/specs/2026-12-03-drive-espelho-design.md`.
 
 ## Deixado para o construtor
 - Heurística exata da sugestão inicial (alinhar com o lote local).

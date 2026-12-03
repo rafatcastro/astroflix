@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node ≥ 22.5 (`node:sqlite`), Fastify, TypeScript ESM sem extensão nos imports, React 18 + TanStack Query, Tailwind. ffmpeg opcional.
 
-**Spec:** `docs/superpowers/specs/2026-10-31-download-opcional-e-cache-de-capas-design.md` (leia antes de cada tarefa; os valores abaixo saem de lá).
+**Spec:** `docs/specs/2026-10-31-download-opcional-e-cache-de-capas-design.md` (leia antes de cada tarefa; os valores abaixo saem de lá).
 
 ## Global Constraints
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node 22 + Fastify + `node:sqlite` (servidor), React 18 + TanStack Query (web).
 
-**Spec:** `docs/superpowers/specs/2026-11-29-cache-so-conversao-design.md`
+**Spec:** `docs/specs/2026-11-29-cache-so-conversao-design.md`
 
 ## Global Constraints
 

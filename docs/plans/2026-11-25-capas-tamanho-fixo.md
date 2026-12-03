@@ -8,7 +8,7 @@
 
 **Tech Stack:** React 18, Tailwind 3, lucide-react.
 
-**Spec:** `docs/superpowers/specs/2026-11-25-capas-tamanho-fixo-design.md`
+**Spec:** `docs/specs/2026-11-25-capas-tamanho-fixo-design.md`
 
 ## Global Constraints
 

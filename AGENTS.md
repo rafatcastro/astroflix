@@ -546,6 +546,9 @@ React 18 + Vite 6 + TanStack Query 5 + React Router 7 + Tailwind 3.
 - ffmpeg/ffprobe são **opcionais**. Capas, duração e conversão degradam com elegância
   (placeholder, 404, aviso claro) quando faltam.
 - A interface é verificada por build e checagem manual, não por testes de UI.
+- **Desenhos e planos ficam no repositório**: o desenho em `docs/specs/AAAA-MM-DD-<tema>-design.md` e o
+  plano em `docs/plans/AAAA-MM-DD-<tema>.md`, commitados junto com a mudança (o plano feito no modo de
+  planejamento do Claude Code, que fica em `~/.claude/plans`, é copiado para cá). Não há mais `docs/superpowers`.
 
 ## Design da interface
 
