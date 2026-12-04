@@ -26,7 +26,8 @@ import { mensagemErroTelegram } from '../api/telegramTextos';
 import HelpLink from '../components/HelpLink';
 import { IconeOffline } from '../components/IconeOffline';
 import { caminhoDaCategoria, SEM, useNomeCategoria } from '../components/CabecalhoCategoria';
-import { ArrowLeft, Play, List, LayoutGrid, Cards, ChevronRight } from '../components/icons';
+import { ArrowLeft, Play, List, LayoutGrid, Cards, ChevronRight, FileText } from '../components/icons';
+import EditarDescricao from '../components/EditarDescricao';
 import { BotaoConcluida, CaixaConcluida, moduloConcluido } from '../components/CaixaConcluida';
 import { CapaAula } from '../components/CapaAula';
 
@@ -64,6 +65,7 @@ export default function Course() {
   const [logLink, setLogLink] = useState<string | null>(null);
   // "Renomear" (botão direito da aula) e "Nova sub-playlist" (playlist da extensão).
   const [renomeando, setRenomeando] = useState<LessonDTO | null>(null);
+  const [descrevendo, setDescrevendo] = useState<LessonDTO | null>(null);
   const [novaSub, setNovaSub] = useState(false);
   // Arrastar uma aula da playlist e soltar numa sub-playlist (ou fora delas).
   const [aulaArrastada, setAulaArrastada] = useState<string | null>(null);
@@ -277,6 +279,16 @@ export default function Course() {
         {/* A duração fecha a linha, alinhada à direita de todas. */}
         <span className="w-12 shrink-0 text-right text-xs tabular-nums text-neutral-500">{formatDuration(l.durationSec)}</span>
       </Link>
+      {/* Escrever a descrição ou ligar um arquivo a ela, direto da lista. */}
+      <button
+        type="button"
+        aria-label={`Descrição de ${titulo}`}
+        title="Descrição: escrever ou apontar um arquivo"
+        onClick={() => setDescrevendo(l)}
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-neutral-500 hover:bg-neutral-800 hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+      >
+        <FileText size={16} />
+      </button>
     </div>
   );
   // O arquivo que não é vídeo é um item da lista como a aula, no mesmo formato:
@@ -751,6 +763,17 @@ export default function Course() {
             >
               Renomear
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="block w-full px-3 py-2.5 text-left text-sm hover:bg-neutral-800 focus:bg-neutral-800 focus:outline-none"
+              onClick={() => {
+                setDescrevendo(menuAula.l);
+                setMenuAula(null);
+              }}
+            >
+              Descrição…
+            </button>
             <RevisaoNoMenu lessonId={menuAula.l.id} onFeito={() => setMenuAula(null)} />
             {data?.source === 'local' || menuAula.l.missing ? null : menuAula.l.baixada && data?.pastaConectada ? (
               // Pasta conectada: o arquivo é da pessoa, e o app não o apaga.
@@ -811,6 +834,9 @@ export default function Course() {
           onOrganizarTudo={() => setMapeando('manual')}
           onDepois={() => setNovasDepois(true)}
         />
+      )}
+      {descrevendo && (
+        <EditarDescricao courseId={id} aula={descrevendo} onClose={() => setDescrevendo(null)} onFeito={setNotice} />
       )}
       {renomeando && (
         <DialogoTexto

@@ -222,6 +222,8 @@ export async function coursesRoutes(app: FastifyInstance, opts: { db: Db; config
         mapeada: !!r.mapeada,
         // O arquivo que é a descrição ('' = nenhum; null = o adivinhado pelo nome).
         descricao: r.descricao_rel ?? null,
+        // A descrição escrita à mão ("Descrição…"), que vale antes de qualquer arquivo.
+        descricaoTexto: r.descricao_texto ?? null,
       };
       let mod = modules.find((m) => m.name === r.module);
       if (!mod) { mod = { name: r.module, lessons: [] }; modules.push(mod); }

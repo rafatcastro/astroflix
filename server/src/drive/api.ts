@@ -38,6 +38,8 @@ export interface ClienteDrive {
   criarAtalho(nome: string, alvoId: string, pai: string, marcas: Record<string, string>): Promise<ArquivoDrive>;
   renomear(id: string, nome: string): Promise<void>;
   mover(id: string, novoPai: string): Promise<void>;
+  /** As pastas em que o arquivo está. */
+  paisDe(id: string): Promise<string[]>;
 }
 
 export const CAMPOS_ARQUIVO =
@@ -220,6 +222,11 @@ export function criarClienteDrive(deps: DepsCliente): ClienteDrive {
       const tirar = parents.filter((p) => p !== novoPai);
       if (tirar.length) params.removeParents = tirar.join(',');
       await requisitar(urlArquivos(id, params), { metodo: 'PATCH', corpo: {} });
+    },
+
+    async paisDe(id) {
+      const res = await requisitar(urlArquivos(id, { fields: 'parents' }));
+      return ((await res.json()) as { parents?: string[] }).parents ?? [];
     },
   };
 

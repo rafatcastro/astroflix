@@ -40,6 +40,7 @@ export interface LessonRow {
   mapeada?: number;
   /** v16: o rel_path do arquivo que é a descrição da aula ('' = nenhuma). */
   descricao_rel?: string | null;
+  descricao_texto?: string | null;
 }
 
 export interface MaterialRow {

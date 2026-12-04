@@ -180,11 +180,11 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   mapeiam os erros, `credenciais` resolve a precedência acima e `servicos` monta tudo para as rotas.
   `routes/drive.ts` expõe a API e `scan/scan-drive.ts` ingere a pasta como `scan-course` faz com a
   local. Colar o link cria o curso assim que a raiz responde; a listagem continua em segundo plano
-  (`importacaoDrive`). **Pela interface, a pasta passa antes por "Organizar antes de importar"**
+  (`importacaoDrive`). **Fora da interface por enquanto (12/2026: ler a árvore inteira antes levava minutos numa pasta grande; a importação voltou a ser direta, pelas pastas): "Organizar antes de importar"**
   (`OrganizarDrive.tsx`, `drive/espelho.ts`, `/api/drive/previa`): a árvore de pastas é lida em segundo
   plano, a pessoa marca o que é curso, renomeia, deixa pastas de fora e escolhe a categoria. A sugestão
   desce até a pasta cujas subpastas parecem módulos ("01-…", "Módulo…", `PARECE_MODULO`) e sugere como
-  categoria a pasta de tema (o primeiro nível abaixo da escolhida), criando a que não existe. **"Nova categoria"** (menu principal) abre um menu: "Criar do zero" (`DialogoCategoria`) ou "Do Google Drive": a pasta escolhida passa pela mesma tela com `categoriaPelaPasta`, e o nome dela vira a categoria de todos os cursos. Ao salvar, o app monta no Drive dela a **pasta espelho**
+  categoria a pasta de tema (o primeiro nível abaixo da escolhida), criando a que não existe. **"Nova categoria"** (menu principal) abre um menu: "Criar do zero" (`DialogoCategoria`) ou "Do Google Drive" (`POST /api/drive/categoria`): a pasta vira a categoria (com o nome dela; a que já existe com esse nome é reusada) e cada subpasta direta, um curso, com uma listagem só; pasta com vídeos soltos é ela mesma o curso. Ao salvar, o app monta no Drive dela a **pasta espelho**
   `Astroflix/<Categoria>/<Curso>/<Módulo>/` com **atalhos** para os originais (escopo `drive.file`, que
   só alcança o que o app criou; os originais nunca são tocados) e cria um curso por pasta, lendo o
   espelho: o walk usa o nome do atalho e o id do alvo, então os nomes dados viram os módulos e o vídeo
@@ -495,6 +495,14 @@ re-apontar preserva o histórico.
   baixado (`reorganizarBaixados`, em duas passadas, com os downloads do curso pausados), inclusive o `.part` do que parou no meio: o caminho antigo é tirado com `parciaisAntes` antes de gravar o mapeamento novo. Sobe para a
   conta em `aulas.mapeada`/`aulas.descricao_rel` (rodar o `schema.sql` de novo); sem as colunas, a
   aula sobe sem elas e o mapeamento fica só nesta máquina.
+- **Descrição da aula** (v20, `PUT /api/lessons/:id/descricao`, `EditarDescricao.tsx`): o ícone de texto na linha
+  da aula, "Descrição…" no botão direito e "Adicionar/Editar descrição" embaixo do player. A pessoa **escreve**
+  (`lessons.descricao_texto`, que vale antes de qualquer arquivo e sobe em `aulas.descricao_texto`) ou **aponta um
+  arquivo** do curso (`descricao_rel`). O apontado é arrumado ao lado do vídeo como `<vídeo> - Descrição.<ext>`, nome
+  que a ligação automática (`ligacoesDasAulas`) acha sozinha na próxima importação: **na pasta local o arquivo é
+  movido** (a exceção ao "só leitura", a pedido do dono; sem sobrescrever, e falhando fica só ligado); no Drive o
+  original não pode ser mexido (`drive.file`), então a pasta do vídeo ganha um atalho com esse nome; no Telegram, só
+  liga.
 - `revisoes` (v18): as marcações da lista de revisão (período `dia:`/`semana:`/`mes:`, curso, `rel_path`), CASCADE com o curso, sincronizadas.
 - `cache_aulas` e `capas_estado` (v14) são só desta máquina, sem gatilho da nuvem: o cache
   automático das aulas remotas e o estado das capas que falharam.

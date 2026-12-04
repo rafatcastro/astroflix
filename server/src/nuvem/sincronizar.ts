@@ -149,7 +149,7 @@ export function criarSincronizador(deps: {
               linha: {
                 curso_id: l.course_id, rel_path: l.rel_path, titulo: l.title, modulo: l.module, order_index: l.order_index,
                 module_order: l.module_order, duracao_sec: l.duration_sec, remote_id: l.remote_id ?? null, excluido: false,
-                mapeada: !!l.mapeada, descricao_rel: l.descricao_rel ?? null,
+                mapeada: !!l.mapeada, descricao_rel: l.descricao_rel ?? null, descricao_texto: l.descricao_texto ?? null,
               },
             }
           : {
@@ -235,18 +235,24 @@ export function criarSincronizador(deps: {
   // the 'mapeada' column"), e nenhuma aula subiria mais. Sem elas, a aula sobe como
   // antes; o mapeamento fica só nesta máquina até o schema ser aplicado.
   let semColunasDoMapa = false;
+  // A v20 (descrição escrita) tem a sua: sem ela na nuvem, só ela fica de fora, e o
+  // mapeamento continua subindo.
+  let semDescricaoTexto = false;
   const COLUNAS_DO_MAPA = ['mapeada', 'descricao_rel'];
-  const semMapa = (linhas: Record<string, unknown>[]) =>
-    linhas.map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => !COLUNAS_DO_MAPA.includes(k))));
+  const sem = (linhas: Record<string, unknown>[], colunas: string[]) =>
+    linhas.map((l) => Object.fromEntries(Object.entries(l).filter(([k]) => !colunas.includes(k))));
   async function enviar(token: string, item: Item, tabela: string, linhas: Record<string, unknown>[], conflito: string): Promise<void> {
     if (item !== 'aula') return supabase.upsert(token, tabela, linhas, conflito);
-    if (semColunasDoMapa) return supabase.upsert(token, tabela, semMapa(linhas), conflito);
-    try {
-      await supabase.upsert(token, tabela, linhas, conflito);
-    } catch (e) {
-      if (!(e instanceof FalhaNuvem && e.status === 400 && /mapeada|descricao_rel/.test(e.message))) throw e;
-      semColunasDoMapa = true;
-      await supabase.upsert(token, tabela, semMapa(linhas), conflito);
+    for (;;) {
+      const fora = [...(semColunasDoMapa ? COLUNAS_DO_MAPA : []), ...(semDescricaoTexto ? ['descricao_texto'] : [])];
+      try {
+        return await supabase.upsert(token, tabela, fora.length ? sem(linhas, fora) : linhas, conflito);
+      } catch (e) {
+        if (!(e instanceof FalhaNuvem && e.status === 400)) throw e;
+        if (!semDescricaoTexto && /descricao_texto/.test(e.message)) semDescricaoTexto = true;
+        else if (!semColunasDoMapa && /mapeada|descricao_rel/.test(e.message)) semColunasDoMapa = true;
+        else throw e;
+      }
     }
   }
 
@@ -393,6 +399,8 @@ export function criarSincronizador(deps: {
             );
           else db.prepare('UPDATE lessons SET mapeada=0, descricao_rel=? WHERE course_id=? AND rel_path=?').run(r.descricao_rel ?? null, r.curso_id, r.rel_path);
         }
+        if (r.descricao_texto !== undefined)
+          db.prepare('UPDATE lessons SET descricao_texto=? WHERE course_id=? AND rel_path=?').run(r.descricao_texto ?? null, r.curso_id, r.rel_path);
         cursosTocados.add(r.curso_id);
         return;
       }

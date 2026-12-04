@@ -30,6 +30,8 @@ export interface LessonDTO {
   mapeada?: boolean;
   /** rel_path do arquivo que é a descrição; '' = nenhum; null = o adivinhado pelo nome. */
   descricao?: string | null;
+  /** A descrição escrita à mão ("Descrição…"); vale antes do arquivo. */
+  descricaoTexto?: string | null;
 }
 export interface LessonFull extends LessonDTO {
   courseId: string; courseTitle: string; courseSource: 'local' | 'drive' | 'telegram';
@@ -344,6 +346,41 @@ async function driveCriarCurso(link: string): Promise<RespostaDrive> {
   if (res.status === 401 && corpo.precisaAutorizar && corpo.url) return { tipo: 'autorizar', url: corpo.url };
   return { tipo: 'erro', erro: corpo.error ?? 'google' };
 }
+
+export type RespostaCategoriaDrive =
+  | { tipo: 'criada'; categoriaId: string; nome: string; cursos: number; falhas: number }
+  | { tipo: 'autorizar'; url: string }
+  | { tipo: 'erro'; erro: string };
+
+// "Nova categoria → Do Google Drive": a pasta vira a categoria, as subpastas, cursos.
+async function driveCriarCategoria(link: string): Promise<RespostaCategoriaDrive> {
+  let res: Response;
+  try {
+    res = await fetch('/api/drive/categoria', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ link }),
+    });
+  } catch {
+    return { tipo: 'erro', erro: 'sem-conexao' };
+  }
+  let corpo: { categoriaId?: string; nome?: string; cursos?: number; falhas?: number; precisaAutorizar?: boolean; url?: string; error?: string } = {};
+  try {
+    corpo = (await res.json()) as typeof corpo;
+  } catch {
+    // corpo ilegível: cai no erro genérico abaixo
+  }
+  if (res.ok && corpo.categoriaId)
+    return { tipo: 'criada', categoriaId: corpo.categoriaId, nome: corpo.nome ?? '', cursos: corpo.cursos ?? 0, falhas: corpo.falhas ?? 0 };
+  if (res.status === 401 && corpo.precisaAutorizar && corpo.url) return { tipo: 'autorizar', url: corpo.url };
+  return { tipo: 'erro', erro: corpo.error ?? 'google' };
+}
+
+export type DescricaoDaAula =
+  | { modo: 'texto'; texto: string }
+  | { modo: 'arquivo'; arquivo: string }
+  | { modo: 'nenhuma' }
+  | { modo: 'automatica' };
 
 // Pré-visualização de uma pasta do Drive antes de importar (server/src/drive/espelho.ts).
 export interface NoPreviaDrive {
@@ -683,6 +720,12 @@ export const api = {
   apagarFlashcard: (id: string) => jsonFetch<{ anki: EstadoAnki }>(`/api/flashcards/${id}`, { method: 'DELETE' }),
   ankiStatus: () => jsonFetch<{ estado: EstadoAnki; pendentes: number }>('/api/anki/status'),
   driveCriarCurso,
+  driveCriarCategoria,
+  definirDescricao: (lessonId: string, d: DescricaoDaAula) =>
+    jsonFetch<{ ok: true; arquivo?: string; arrumado?: 'movido' | 'atalho' | 'ja-estava' | null }>(`/api/lessons/${lessonId}/descricao`, {
+      method: 'PUT',
+      body: JSON.stringify(d),
+    }),
   drivePrevia,
   drivePreviaEstado: (id: string) => jsonFetch<EstadoPreviaDrive>(`/api/drive/previa/${id}`),
   drivePreviaAplicar: (id: string, plano: PlanoPreviaDrive) =>

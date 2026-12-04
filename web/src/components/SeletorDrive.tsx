@@ -46,7 +46,7 @@ export default function SeletorDrive({
   /** Para o que não aparece na lista (link de outra pessoa que não foi aberto): o diálogo do link. */
   onColarLink: () => void;
   aoAdicionar?: (r: ResultadoAdicionarPdfs) => void;
-  /** Curso: a pasta escolhida abre "Organizar antes de importar" em vez de virar curso direto. */
+  /** Curso: quem abriu decide o que fazer com a pasta escolhida (a "Nova categoria" a usa como categoria). */
   aoOrganizar?: (link: string) => void;
 }) {
   const navigate = useNavigate();

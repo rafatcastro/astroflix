@@ -17,7 +17,7 @@ export default function DriveLinkModal({
   onClose: () => void;
   categoriaId?: string;
   pdfs?: { aoAdicionar: (r: ResultadoAdicionarPdfs) => void };
-  /** Curso: em vez de criar direto, abre "Organizar antes de importar" com o link. */
+  /** Curso: em vez de criar direto, entrega o link a quem abriu (a "Nova categoria"). */
   aoOrganizar?: (link: string) => void;
 }) {
   const navigate = useNavigate();

@@ -2,7 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db';
 import type { ServicosDrive } from '../drive/servicos';
 import type { AppConfig } from '../config';
+import fs from 'node:fs';
 import path from 'node:path';
+import { isWithinRoots } from './fs';
+import { allowedRootsFor } from './settings';
+import { resourceKeyDoCurso } from '../drive/status';
 import { apagarBaixado } from '../armazenamento';
 import { limiteDoCache } from '../cache-aulas';
 import { cleanTitle } from '../scan/derive';
@@ -52,7 +56,101 @@ export async function lessonsRoutes(app: FastifyInstance, opts: { db: Db; config
     return { id, title: novo || cleanTitle(path.posix.basename(l.rel_path)) };
   });
 
-  // O botão direito da aula na página do curso (Drive e Telegram).
+  // "Descrição…" da aula: escrita à mão (`descricao_texto`) ou um arquivo do curso
+  // (`descricao_rel`). Apontado um arquivo, ele é arrumado ao lado do vídeo com o nome
+  // dele, "<vídeo> - Descrição.<ext>", que a ligação pelo nome (web/src/lib/arvore.ts)
+  // acha sozinha: importar o curso de novo, aqui ou em outra máquina, já o traz ligado.
+  // Na pasta local o arquivo é movido (a pessoa pediu: o app arruma a pasta dela); no
+  // Drive o original não pode ser mexido (o escopo é drive.file), então ganha um atalho
+  // com esse nome na pasta do vídeo. Falhar ao arrumar não desfaz a ligação.
+  app.put('/api/lessons/:id/descricao', async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const corpo = (req.body ?? {}) as { modo?: unknown; texto?: unknown; arquivo?: unknown };
+    const l = db
+      .prepare(
+        `SELECT l.id, l.course_id, l.rel_path, l.module, l.remote_id, c.source, c.root_path, c.drive_folder_id, c.drive_resource_key
+         FROM lessons l JOIN courses c ON c.id = l.course_id WHERE l.id=?`,
+      )
+      .get(id) as
+      | { id: string; course_id: string; rel_path: string; module: string | null; remote_id: string | null; source: string; root_path: string; drive_folder_id: string | null; drive_resource_key: string | null }
+      | undefined;
+    if (!l) return reply.code(404).send({ error: 'not_found' });
+    const gravar = db.prepare('UPDATE lessons SET descricao_texto=?, descricao_rel=? WHERE id=?');
+
+    if (corpo.modo === 'automatica') {
+      gravar.run(null, null, id);
+      return { ok: true };
+    }
+    if (corpo.modo === 'nenhuma') {
+      gravar.run(null, '', id);
+      return { ok: true };
+    }
+    if (corpo.modo === 'texto') {
+      const texto = typeof corpo.texto === 'string' ? corpo.texto.replace(/\r\n/g, '\n').trim().slice(0, 20_000) : '';
+      // Escrever no lugar do arquivo: o arquivo que era a descrição vira anexo.
+      gravar.run(texto || null, texto ? '' : null, id);
+      return { ok: true };
+    }
+    if (corpo.modo !== 'arquivo' || typeof corpo.arquivo !== 'string') return reply.code(400).send({ error: 'pedido-invalido' });
+
+    const m = db.prepare('SELECT id, rel_path, remote_id FROM materials WHERE course_id=? AND rel_path=?').get(l.course_id, corpo.arquivo) as
+      | { id: string; rel_path: string; remote_id: string | null }
+      | undefined;
+    if (!m) return reply.code(404).send({ error: 'arquivo-nao-encontrado' });
+
+    const pastaDoVideo = path.posix.dirname(l.rel_path) === '.' ? '' : path.posix.dirname(l.rel_path);
+    const nomeDoVideo = path.posix.basename(l.rel_path).replace(/\.[^.]+$/, '');
+    const ext = path.posix.extname(m.rel_path);
+    const nomeArrumado = `${nomeDoVideo} - Descrição${ext}`;
+    const relArrumado = pastaDoVideo ? `${pastaDoVideo}/${nomeArrumado}` : nomeArrumado;
+    let rel = m.rel_path;
+    let arrumado: 'movido' | 'atalho' | 'ja-estava' | null = null;
+
+    if (m.rel_path === relArrumado) arrumado = 'ja-estava';
+    else if (l.source === 'local') {
+      const de = path.join(l.root_path, ...m.rel_path.split('/'));
+      const para = path.join(l.root_path, ...relArrumado.split('/'));
+      const raizes = allowedRootsFor(config, db);
+      try {
+        if (isWithinRoots(de, raizes) && isWithinRoots(para, raizes) && fs.existsSync(de) && !fs.existsSync(para)) {
+          try {
+            fs.renameSync(de, para);
+          } catch (e) {
+            // Outro volume (EXDEV): copia e só então apaga o original.
+            if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
+            fs.copyFileSync(de, para, fs.constants.COPYFILE_EXCL);
+            fs.unlinkSync(de);
+          }
+          db.prepare('UPDATE materials SET rel_path=?, module=? WHERE id=?').run(relArrumado, l.module, m.id);
+          // Outra aula que apontava para o caminho antigo segue o arquivo.
+          db.prepare('UPDATE lessons SET descricao_rel=? WHERE course_id=? AND descricao_rel=?').run(relArrumado, l.course_id, m.rel_path);
+          rel = relArrumado;
+          arrumado = 'movido';
+        }
+      } catch {
+        // sem permissão, arquivo aberto em outro programa: fica onde está, só ligado
+      }
+    } else if (l.source === 'drive' && drive && l.remote_id && m.remote_id) {
+      try {
+        const cliente = drive.cliente(resourceKeyDoCurso(l.drive_folder_id, l.drive_resource_key));
+        const [pai] = await cliente.paisDe(l.remote_id);
+        if (pai) {
+          const ja = await cliente.listarComMarcas(
+            `'${pai}' in parents and trashed=false and name='${nomeArrumado.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`,
+          );
+          if (!ja.length) await cliente.criarAtalho(nomeArrumado, m.remote_id, pai, { astroflixDescricao: m.remote_id });
+          arrumado = 'atalho';
+        }
+      } catch {
+        // pasta de outra pessoa (só leitura) ou login sem drive.file: fica só ligado
+      }
+    }
+
+    gravar.run(null, rel, id);
+    return { ok: true, arquivo: rel, arrumado };
+  });
+
+    // O botão direito da aula na página do curso (Drive e Telegram).
   const aulaRemota = (id: string) =>
     db
       .prepare("SELECT l.id, l.course_id, l.rel_path FROM lessons l JOIN courses c ON c.id = l.course_id WHERE l.id=? AND c.source IN ('drive','telegram')")

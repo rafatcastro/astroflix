@@ -146,6 +146,8 @@ alter table public.colecoes add column if not exists emoji text;
 -- v16: o mapeamento do curso (módulos, ordem e títulos da pessoa; o arquivo que é a descrição).
 alter table public.aulas add column if not exists mapeada boolean not null default false;
 alter table public.aulas add column if not exists descricao_rel text;
+-- v20: a descrição escrita à mão na aula.
+alter table public.aulas add column if not exists descricao_texto text;
 -- PDFs do Google Drive (v2.1.27): lidos de lá, sem caminho em máquina nenhuma.
 alter table public.documentos add column if not exists origem text not null default 'local';
 alter table public.documentos add column if not exists drive_id text;

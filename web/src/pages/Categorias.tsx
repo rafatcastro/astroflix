@@ -7,7 +7,7 @@ import { caminhoDaCategoria } from '../components/CabecalhoCategoria';
 import ApagarCategoria from '../components/ApagarCategoria';
 import DialogoCategoria from '../components/DialogoCategoria';
 import DriveLinkModal from '../components/DriveLinkModal';
-import OrganizarDrive from '../components/OrganizarDrive';
+import { autorizarNoGoogle, mensagemErroDrive } from '../api/driveAuth';
 import SeletorDrive from '../components/SeletorDrive';
 import { CampoBusca } from '../components/CampoBusca';
 import { ResultadosDaBusca } from '../components/BuscaGeral';
@@ -36,10 +36,10 @@ export default function Categorias() {
   const { data: docs } = useQuery({ queryKey: ['documentos', 'todos'], queryFn: () => api.listarDocumentos() });
   const [criando, setCriando] = useState(false);
   // "Nova categoria" abre um menu: criar do zero ou a partir de uma pasta do Drive,
-  // que vira a categoria com os cursos dela (passando por "Organizar antes de importar").
+  // que vira a categoria (com o nome dela) e cada subpasta, um curso, pelas pastas.
   const [menuNova, setMenuNova] = useState<{ x: number; y: number } | null>(null);
   const [doDrive, setDoDrive] = useState<'pasta' | 'link' | null>(null);
-  const [organizar, setOrganizar] = useState<string | null>(null);
+  const [importando, setImportando] = useState<{ link: string; erro: string | null; autorizando: boolean } | null>(null);
   const [editando, setEditando] = useState<Collection | null>(null);
   // Menu do botão direito (ou do ⋯, para quem usa o teclado), na posição do clique.
   const [menu, setMenu] = useState<{ c: Collection; x: number; y: number } | null>(null);
@@ -75,6 +75,23 @@ export default function Categorias() {
     setCriando(false);
     atualizar();
     navigate(caminhoDaCategoria(nova.id));
+  }
+
+  // A pasta do Drive vira a categoria; as aulas de cada curso entram em segundo plano.
+  async function criarDoDrive(link: string) {
+    setImportando({ link, erro: null, autorizando: false });
+    let r = await api.driveCriarCategoria(link);
+    if (r.tipo === 'autorizar') {
+      setImportando({ link, erro: null, autorizando: true });
+      const ok = await autorizarNoGoogle(r.url);
+      r = ok ? await api.driveCriarCategoria(link) : { tipo: 'erro', erro: 'nao-autorizado' };
+      if (r.tipo === 'autorizar') r = { tipo: 'erro', erro: 'nao-autorizado' };
+    }
+    if (r.tipo === 'erro') return setImportando({ link, erro: mensagemErroDrive(r.erro), autorizando: false });
+    if (r.tipo !== 'criada') return;
+    setImportando(null);
+    atualizar();
+    navigate(caminhoDaCategoria(r.categoriaId));
   }
 
   async function editar(c: { name: string; emoji: string | null }) {
@@ -285,7 +302,7 @@ export default function Categorias() {
           onColarLink={() => setDoDrive('link')}
           aoOrganizar={(l) => {
             setDoDrive(null);
-            setOrganizar(l);
+            void criarDoDrive(l);
           }}
         />
       )}
@@ -294,11 +311,47 @@ export default function Categorias() {
           onClose={() => setDoDrive(null)}
           aoOrganizar={(l) => {
             setDoDrive(null);
-            setOrganizar(l);
+            void criarDoDrive(l);
           }}
         />
       )}
-      {organizar && <OrganizarDrive link={organizar} categoriaPelaPasta onClose={() => setOrganizar(null)} />}
+      {importando && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="categoria-drive-titulo" className="w-full max-w-sm rounded-xl bg-neutral-900 p-5">
+            <div id="categoria-drive-titulo" className="font-medium text-neutral-100">
+              Categoria do Google Drive
+            </div>
+            {importando.erro ? (
+              <>
+                <p role="alert" className="mt-2 text-sm text-amber-200">
+                  {importando.erro}
+                </p>
+                <div className="mt-4 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => setImportando(null)}
+                    className="min-h-[44px] rounded-lg px-3 text-sm text-neutral-300 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    Fechar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void criarDoDrive(importando.link)}
+                    className="min-h-[44px] rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    Tentar de novo
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p role="status" className="mt-2 text-sm text-neutral-400">
+                {importando.autorizando ? 'Autorize o acesso ao Drive no navegador…' : 'Criando a categoria e os cursos…'}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
 
       {criando && <DialogoCategoria onSalvar={criar} onCancelar={() => setCriando(false)} />}
       {editando && (

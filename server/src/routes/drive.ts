@@ -7,6 +7,8 @@ import { statusDaFalha } from '../drive/status';
 import { credenciaisGoogle } from '../drive/credenciais';
 import { createCourseFromDrive } from '../scan/scan-drive';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { VIDEO_EXTS } from '../scan/derive';
 import { aplicarEspelho, lerArvore, type NoPrevia, type PastaOrigem } from '../drive/espelho';
 
 const PASTA = 'application/vnd.google-apps.folder';
@@ -60,7 +62,79 @@ export async function driveRoutes(app: FastifyInstance, opts: { db: Db; drive: S
     }
   });
 
-  // Pré-visualização de uma pasta do Drive antes de importar: a árvore é lida em
+  // "Nova categoria → Do Google Drive": a pasta vira a categoria (com o nome dela) e
+  // cada subpasta direta vira um curso, pelas pastas, sem tela de organizar (ler a
+  // árvore inteira antes levava minutos numa pasta grande). Só uma listagem aqui; cada
+  // curso volta assim que a raiz dele responde e as aulas entram em segundo plano.
+  // Pasta com vídeos soltos é ela mesma um curso.
+  app.post('/api/drive/categoria', async (req, reply) => {
+    const texto = (req.body as { link?: unknown } | undefined)?.link;
+    const link = typeof texto === 'string' ? parseLinkDrive(texto) : null;
+    if (!link) return reply.code(400).send({ error: 'link-invalido' });
+    try {
+      const cliente = drive.cliente(link.resourceKey ? `${link.folderId}/${link.resourceKey}` : null);
+      const raiz = await cliente.getArquivo(link.folderId);
+      if (raiz.mimeType !== 'application/vnd.google-apps.folder') throw new FalhaDrive('nao-e-pasta');
+      const filhos = await cliente.listarFilhos(link.folderId);
+      const PASTA = 'application/vnd.google-apps.folder';
+      const pastas = filhos
+        .map((f) =>
+          f.mimeType === PASTA
+            ? { id: f.id, resourceKey: f.resourceKey ?? null }
+            : f.shortcutDetails?.targetMimeType === PASTA
+              ? { id: f.shortcutDetails.targetId, resourceKey: null }
+              : null,
+        )
+        .filter((x): x is { id: string; resourceKey: string | null } => !!x);
+      const temVideoSolto = filhos.some((f) => VIDEO_EXTS.has(path.extname(f.name).toLowerCase()));
+      const alvos = temVideoSolto || !pastas.length ? [{ id: link.folderId, resourceKey: link.resourceKey }] : pastas;
+
+      const normalizar = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+      const nome = raiz.name.trim() || 'Google Drive';
+      const existente = (db.prepare('SELECT id, name FROM collections').all() as Array<{ id: string; name: string }>).find(
+        (c) => normalizar(c.name) === normalizar(nome),
+      );
+      const categoriaId = existente?.id ?? randomUUID();
+      if (!existente) db.prepare('INSERT INTO collections (id, name, created_at) VALUES (?, ?, ?)').run(categoriaId, nome, new Date().toISOString());
+
+      let cursos = 0;
+      const falhas: string[] = [];
+      let proximo = 0;
+      const trabalhador = async () => {
+        while (proximo < alvos.length) {
+          const a = alvos[proximo++];
+          const linkOriginal = `https://drive.google.com/drive/folders/${a.id}${a.resourceKey ? `?resourcekey=${encodeURIComponent(a.resourceKey)}` : ''}`;
+          try {
+            const { id } = await createCourseFromDrive(
+              db,
+              drive.ingestao(a.resourceKey ? `${a.id}/${a.resourceKey}` : link.resourceKey ? `${link.folderId}/${link.resourceKey}` : null),
+              { folderId: a.id, resourceKey: a.resourceKey },
+              linkOriginal,
+            );
+            db.prepare('UPDATE courses SET collection_id=? WHERE id=?').run(categoriaId, id);
+            cursos++;
+          } catch (e) {
+            falhas.push(e instanceof FalhaDrive ? e.tipo : 'erro');
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, alvos.length) }, trabalhador));
+      return reply.code(201).send({ categoriaId, nome, cursos, falhas: falhas.length });
+    } catch (e) {
+      if (!(e instanceof FalhaDrive)) throw e;
+      if ((e.tipo === 'sem-acesso' || e.tipo === 'nao-autorizado') && !drive.auth.status().conectado) {
+        try {
+          return reply.code(401).send({ precisaAutorizar: true, url: drive.auth.iniciar(redirectDe(req)) });
+        } catch (e2) {
+          if (e2 instanceof FalhaDrive) return reply.code(503).send({ error: 'sem-credenciais' });
+          throw e2;
+        }
+      }
+      return reply.code(statusDaFalha(e.tipo)).send({ error: e.tipo });
+    }
+  });
+
+    // Pré-visualização de uma pasta do Drive antes de importar: a árvore é lida em
   // segundo plano (pasta grande leva minutos) e a janela pergunta o estado, como na
   // descoberta de links. Ao aplicar, monta a pasta espelho e cria um curso por pasta
   // marcada como curso. Só em memória: fechar o app no meio deixa o espelho pela
