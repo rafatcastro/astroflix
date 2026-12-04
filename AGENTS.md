@@ -195,7 +195,7 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   Login antigo sem o `drive.file`: o 403 `insufficientPermissions` vira `sem-permissao-escrita` e a
   tela pede "Dar permissão". O `drive.file` precisa estar na tela de consentimento do Google Cloud. **Downloads** (`drive/baixar.ts`, Drive e Telegram, uma fila só), dois
   pedidos com destinos diferentes. **Abrir uma aula** (`GET /api/lessons/:id` →
-  `baixador.pedirAula`) **só baixa quando ela não toca na janela** (`lessons.playable=0`: `.ts`,
+  `baixador.pedirAula`) **só baixa quando ela não toca na janela e não há o ao vivo** (`lessons.playable=0`: `.ts`,
   `.mkv`…, ou o `.mp4` em HEVC que falhou no player e pediu `POST /api/lessons/:id/preparar`): só ela
   vai para o **cache automático** (`cache-aulas.ts`, `DATA_DIR/cache/<lessonId>.<ext>`, tabela
   `cache_aulas` v14, só local), é convertida lá e passa na frente (interrompe o arquivo atual, o
@@ -406,6 +406,15 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   (`obsidian.tarefas`) sincroniza: a cada minuto e 1,5 s depois de marcar no app, **só com o Obsidian aberto**,
   marcado lá revisa as aulas aqui (`marcarRevisadas`), revisado aqui faz `task ref=… done`. Tarefa apagada da
   nota é esquecida. A CLI responde erro com código 0 ("Error: …"), conferido em `cli.ts`.
+- **Ao vivo** (`media/ao-vivo.ts`, `GET /api/lessons/:id/ao-vivo/index.m3u8`): a aula que não toca direto (`.ts`,
+  `.mkv`, áudio MP2/AC3) toca enquanto o ffmpeg lê o próprio `/stream` e corta em pedaços HLS fMP4 (vídeo copiado,
+  áudio para AAC; HEVC marcado `hvc1`), em `DATA_DIR/ao-vivo/<aula>` (fora do cache, que varre o que não conhece;
+  ficam as 3 mais recentes, uma lida por vez). O WebKit toca HLS nativo: o primeiro pedaço sai em ~6 s, contra baixar
+  e converter o arquivo inteiro antes. O player (`TOCA_AO_VIVO`, `canPlayType` do HLS) pede a aula com `?aoVivo=1`,
+  que não dispara o download do cache. Enquanto a lista é `EVENT` a duração é infinita e só dá para pular até onde já
+  foi lido; ao fim vira a real. A posição salva além disso espera parada ("Voltando para onde você parou…", sem
+  salvar progresso). Falhou (H.264 10-bit, sem ffmpeg) ou sem HLS (WebView2 no Windows): o caminho antigo, baixar e
+  converter. Num módulo sem `.mp4` (curso todo em `.ts`), o visto verde do módulo conta todas as aulas (`moduloConcluido`).
 - `media/`: `ffmpeg.ts` detecta ffmpeg/ffprobe e `thumbs.ts` gera as capas. As rotas de capa só
   respondem com o que está no disco (`capaNoDisco`) e, se falta, pedem à `fila-capas.ts` e devolvem
   404 na hora (esperar a rede prendia as conexões da janela). A fila é LIFO (o que está na tela

@@ -44,8 +44,12 @@ export function BotaoConcluida({ feito, onMudar, size = 16 }: { feito: boolean; 
 }
 
 // O módulo está concluído quando todos os vídeos .mp4 de dentro estão: os outros
-// formatos (gravações soltas, .mkv que não toca) não seguram o módulo aberto.
+// formatos (gravações soltas, .mkv que não toca) não seguram o módulo aberto. Módulo
+// sem nenhum .mp4 (um curso inteiro em .ts, por exemplo) conta todas as aulas: antes
+// ele nunca ficava verde, nem com tudo concluído.
 export function moduloConcluido(aulas: LessonDTO[]): boolean {
-  const mp4 = aulas.filter((l) => /\.mp4$/i.test(l.relPath) && !l.missing);
-  return mp4.length > 0 && mp4.every((l) => l.completed);
+  const presentes = aulas.filter((l) => !l.missing);
+  const mp4 = presentes.filter((l) => /\.mp4$/i.test(l.relPath));
+  const contam = mp4.length ? mp4 : presentes;
+  return contam.length > 0 && contam.every((l) => l.completed);
 }

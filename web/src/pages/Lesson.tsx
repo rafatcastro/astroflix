@@ -52,6 +52,12 @@ function IconButton({
   );
 }
 
+// O WebKit (a janela no macOS) toca HLS nativo: a aula que não toca direto (.ts,
+// .mkv…) toca enquanto o servidor a converte em pedaços (server/src/media/ao-vivo.ts),
+// em vez de esperar o download inteiro e a conversão. Sem HLS (WebView2 no Windows),
+// fica o caminho antigo: baixar e converter.
+const TOCA_AO_VIVO = typeof document !== 'undefined' && document.createElement('video').canPlayType('application/vnd.apple.mpegurl') !== '';
+
 export default function Lesson() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -97,6 +103,13 @@ export default function Lesson() {
   // Veredito real de reprodução (formato de DENTRO do arquivo — a extensão mente
   // em acervos baixados: MPEG-TS renomeado, H.264 10-bit). null = ainda não verificado.
   const [verdict, setVerdict] = useState<PlaybackVerdict | null>(null);
+  // A aula em que o ao vivo falhou (H.264 10-bit, sem ffmpeg): volta ao caminho antigo.
+  const [aoVivoFalhou, setAoVivoFalhou] = useState<string | null>(null);
+  // No ao vivo só dá para pular até onde já foi convertido. Se a aula parou mais
+  // adiante, o player espera parado a conversão chegar lá; enquanto isso não salva
+  // nada, senão a posição guardada voltaria para o começo.
+  const retomarEm = useRef<number | null>(null);
+  const [retomando, setRetomando] = useState(false);
   const [converting, setConverting] = useState(false);
   // 0–1 enquanto a aula é recodificada em segundo plano; null fora disso.
   const [progressoConversao, setProgressoConversao] = useState<number | null>(null);
@@ -114,7 +127,7 @@ export default function Lesson() {
   const [urlAuth, setUrlAuth] = useState<string | null>(null);
   const abortAuthRef = useRef<AbortController | null>(null);
 
-  const { data: lesson } = useQuery({ queryKey: ['lesson', id], queryFn: () => api.getLesson(id) });
+  const { data: lesson } = useQuery({ queryKey: ['lesson', id], queryFn: () => api.getLesson(id, TOCA_AO_VIVO) });
 
   // Media Session: título/capa e controles na notificação de mídia e na tela de
   // bloqueio (Android/iOS). No Android isto também habilita continuar o ÁUDIO em
@@ -165,7 +178,7 @@ export default function Lesson() {
   const save = useCallback(
     (opts?: { keepalive?: boolean; silent?: boolean }) => {
       const v = videoRef.current;
-      if (!v) return;
+      if (!v || retomarEm.current !== null) return;
       const body = {
         position_sec: v.currentTime,
         furthest_sec: furthestRef.current,
@@ -316,8 +329,36 @@ export default function Lesson() {
     v.defaultPlaybackRate = velocidade;
     v.playbackRate = velocidade;
     aplicarVolume(v);
-    if (lesson && !lesson.completed && lesson.position > 0) v.currentTime = lesson.position;
+    if (lesson && !lesson.completed && lesson.position > 0) {
+      if (aoVivo && !alcancavel(v, lesson.position)) {
+        retomarEm.current = lesson.position;
+        v.pause();
+        setRetomando(true);
+      } else v.currentTime = lesson.position;
+    }
   };
+
+  const alcancavel = (v: HTMLVideoElement, t: number) =>
+    Number.isFinite(v.duration) || (v.seekable.length > 0 && v.seekable.end(v.seekable.length - 1) >= t + 1);
+  const tentarRetomar = () => {
+    const v = videoRef.current;
+    const t = retomarEm.current;
+    if (!v || t === null || !alcancavel(v, t)) return;
+    retomarEm.current = null;
+    v.currentTime = t;
+    setRetomando(false);
+    void v.play().catch(() => undefined);
+  };
+  useEffect(() => {
+    if (!retomando) return;
+    const i = setInterval(tentarRetomar, 1000);
+    return () => clearInterval(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [retomando]);
+  useEffect(() => {
+    retomarEm.current = null;
+    setRetomando(false);
+  }, [id]);
 
   // Segurar para 2× é temporário: não vira a velocidade salva.
   const onRateChange = () => {
@@ -543,9 +584,19 @@ export default function Lesson() {
   // Sem arquivo local: nem remux, nem frame como capa, e o erro do vídeo se explica pela origem.
   const ehRemoto = ehDrive || ehTelegram;
   const ehFoto = !!lesson && ['jpg', 'jpeg', 'png', 'webp'].includes(lesson.container);
+  const aoVivo =
+    TOCA_AO_VIVO && !!lesson && !ehFoto && aoVivoFalhou !== id && (!lesson.playable || (!!verdict && !verdict.playable));
   const onVideoError = useCallback((e?: SyntheticEvent<HTMLVideoElement | HTMLImageElement>) => {
     // 3 (decode) e 4 (formato): o arquivo chegou e o player não lê. Rede caída é 2.
     const codigo = e?.currentTarget instanceof HTMLVideoElement ? e.currentTarget.error?.code : undefined;
+    // O ao vivo não serviu (o ffmpeg falhou, ou o vídeo não decodifica mesmo assim):
+    // volta ao caminho antigo, que baixa e recodifica.
+    if (aoVivo) {
+      setAoVivoFalhou(id);
+      if (ehRemoto) void api.prepararAula(id).catch(() => undefined);
+      if (!verdict) void verifyPlayback();
+      return;
+    }
     if (!ehRemoto) {
       if (!verdict) void verifyPlayback();
       return;
@@ -580,7 +631,7 @@ export default function Lesson() {
       }
       if (!verdict) void verifyPlayback();
     })();
-  }, [ehRemoto, ehTelegram, ehFoto, id, verdict, verifyPlayback]);
+  }, [ehRemoto, ehTelegram, ehFoto, id, verdict, verifyPlayback, aoVivo]);
 
   const reautorizar = async () => {
     setReautorizando(true);
@@ -608,8 +659,8 @@ export default function Lesson() {
   // Flag já dizia não-tocável (selo do curso): busca o veredito com o motivo
   // e se é remuxável, para oferecer o botão certo.
   useEffect(() => {
-    if (lesson && !lesson.playable && !verdict) void verifyPlayback();
-  }, [lesson, verdict, verifyPlayback]);
+    if (lesson && !lesson.playable && !verdict && !aoVivo) void verifyPlayback();
+  }, [lesson, verdict, verifyPlayback, aoVivo]);
 
   const conversaoPronta = () => {
     setVerdict(null);
@@ -654,7 +705,7 @@ export default function Lesson() {
   // Aula remota que não toca direto: abrir a aula já pediu o download, e ele
   // converte sozinho. Antes a tela ficava parada mesmo depois da aula pronta, e
   // parecia que o vídeo nunca ia tocar; agora ela confere e começa a tocar sozinha.
-  const esperandoArquivo = !!verdict && !verdict.playable && !!verdict.semArquivo;
+  const esperandoArquivo = !aoVivo && !!verdict && !verdict.playable && !!verdict.semArquivo;
   useEffect(() => {
     if (!esperandoArquivo) return;
     const t = setInterval(() => {
@@ -700,12 +751,12 @@ export default function Lesson() {
   // por aula: se falhar, a tela oferece tentar de novo (sem repetir em loop).
   const conversaoPedida = useRef<string | null>(null);
   useEffect(() => {
-    if (!verdict || verdict.playable || verdict.semArquivo) return;
+    if (aoVivo || !verdict || verdict.playable || verdict.semArquivo) return;
     if (conversaoPedida.current === id) return;
     conversaoPedida.current = id;
     void doConvert();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [verdict, id]);
+  }, [verdict, id, aoVivo]);
 
   // Espelha ArrowLeft/ArrowRight (~L229-234): mesmo delta de 10s, sem clamp
   // (o próprio <video> satura em 0/duration). O flash visual soma sozinho.
@@ -845,7 +896,7 @@ export default function Lesson() {
     );
   }
 
-  if (!lesson.playable || (verdict && !verdict.playable)) {
+  if (!aoVivo && (!lesson.playable || (verdict && !verdict.playable))) {
     const remuxable = verdict && !verdict.playable ? verdict.remuxable : null;
     // Aula do Drive/Telegram já baixada é um arquivo como outro qualquer: dá para converter.
     const semArquivo = verdict && !verdict.playable ? !!verdict.semArquivo : ehRemoto;
@@ -985,7 +1036,7 @@ export default function Lesson() {
             key={`${id}:${videoKey}`}
             ref={prenderVideo}
             data-aula={id}
-            src={`/api/lessons/${id}/stream`}
+            src={aoVivo ? `/api/lessons/${id}/ao-vivo/index.m3u8` : `/api/lessons/${id}/stream`}
             className="aspect-video max-h-[calc(100vh-12rem)] w-full bg-black object-contain"
             controls
             autoPlay
@@ -994,6 +1045,8 @@ export default function Lesson() {
               if (videoRef.current) aplicarVolume(videoRef.current);
             }}
             onLoadedMetadata={onLoaded}
+            onDurationChange={tentarRetomar}
+            onProgress={tentarRetomar}
             onRateChange={onRateChange}
             onVolumeChange={onVolumeChange}
             onTimeUpdate={onTimeUpdate}
@@ -1014,6 +1067,14 @@ export default function Lesson() {
           )}
 
           <BloqueioDaPausa />
+          {retomando && (
+            <span
+              role="status"
+              className="pointer-events-none absolute left-1/2 top-6 z-10 -translate-x-1/2 rounded-full bg-black/70 px-4 py-2 text-sm font-medium text-white"
+            >
+              Voltando para onde você parou…
+            </span>
+          )}
 
           {coarsePointer && (
             // Só INDICADORES (pointer-events-none): nada pode cobrir o <video>,

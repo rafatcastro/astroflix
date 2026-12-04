@@ -10,6 +10,8 @@ import { resourceKeyDoCurso } from '../drive/status';
 import { apagarBaixado } from '../armazenamento';
 import { limiteDoCache } from '../cache-aulas';
 import { cleanTitle } from '../scan/derive';
+import { hasFfmpeg } from '../media/ffmpeg';
+import { arquivoDoAoVivo, listaDoAoVivo, pararAoVivo } from '../media/ao-vivo';
 
 export async function lessonsRoutes(app: FastifyInstance, opts: { db: Db; config: AppConfig; drive?: ServicosDrive }): Promise<void> {
   const { db, config, drive } = opts;
@@ -25,7 +27,10 @@ export async function lessonsRoutes(app: FastifyInstance, opts: { db: Db; config
     `).get(id) as any;
     if (!r) { reply.code(404); return { error: 'not_found' }; }
     // Abrir a aula que não toca na janela a baixa para o cache, antes de qualquer outro download (ver baixar.ts).
-    if (r.course_source === 'drive' || r.course_source === 'telegram') drive?.baixador.pedirAula(id);
+    // Com o player que toca o ao vivo (?aoVivo=1), ela toca enquanto é lida: baixar
+    // tudo junto só disputaria a rede com ela.
+    const aoVivo = (req.query as { aoVivo?: string }).aoVivo === '1' && hasFfmpeg();
+    if ((r.course_source === 'drive' || r.course_source === 'telegram') && !aoVivo) drive?.baixador.pedirAula(id);
 
     const prev = db.prepare('SELECT id FROM lessons WHERE course_id=? AND order_index<? ORDER BY order_index DESC LIMIT 1').get(r.course_id, r.order_index) as any;
     const next = db.prepare('SELECT id FROM lessons WHERE course_id=? AND order_index>? ORDER BY order_index ASC LIMIT 1').get(r.course_id, r.order_index) as any;
@@ -41,6 +46,24 @@ export async function lessonsRoutes(app: FastifyInstance, opts: { db: Db; config
       prevLessonId: prev?.id ?? null, nextLessonId: next?.id ?? null,
     };
   });
+
+  // A aula que não toca direto, convertida enquanto é lida (media/ao-vivo.ts). O
+  // ffmpeg lê o stream deste mesmo servidor, que escolhe a melhor origem.
+  app.get('/api/lessons/:id/ao-vivo/:arquivo', async (req, reply) => {
+    const { id, arquivo } = req.params as { id: string; arquivo: string };
+    if (!/^[\w-]+$/.test(id) || !db.prepare('SELECT 1 FROM lessons WHERE id=?').get(id)) return reply.code(404).send({ error: 'not_found' });
+    if (arquivo === 'index.m3u8') {
+      if (!hasFfmpeg()) return reply.code(424).send({ error: 'sem-ffmpeg' });
+      const entrada = `http://127.0.0.1:${req.socket.localPort}/api/lessons/${id}/stream`;
+      const r = await listaDoAoVivo(config.dataDir, id, entrada);
+      if ('erro' in r) return reply.code(502).send({ error: 'ao-vivo', detalhe: r.erro });
+      return reply.header('Cache-Control', 'no-store').type('application/vnd.apple.mpegurl').send(r.lista);
+    }
+    const f = arquivoDoAoVivo(config.dataDir, id, arquivo);
+    if (!f) return reply.code(404).send({ error: 'not_found' });
+    return reply.type(arquivo.endsWith('.mp4') ? 'video/mp4' : 'video/iso.segment').send(fs.createReadStream(f));
+  });
+  app.addHook('onClose', async () => pararAoVivo());
 
   // "Renomear" (botão direito da aula): muda só o título, nunca o arquivo (ver a
   // v15). Vazio volta ao nome que vem do arquivo.

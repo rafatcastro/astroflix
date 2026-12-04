@@ -625,7 +625,7 @@ export const api = {
   createCourse: (path: string) => jsonFetch<{ id: string; existing?: boolean }>('/api/courses', { method: 'POST', body: JSON.stringify({ path }) }),
   inspect: (path: string) => jsonFetch<{ videosNaRaiz: boolean; subpastasComVideo: number }>(`/api/fs/inspect?path=${encodeURIComponent(path)}`),
   browse: (path?: string) => jsonFetch<BrowseResult>(`/api/fs/browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
-  getLesson: (id: string) => jsonFetch<LessonFull>(`/api/lessons/${id}`),
+  getLesson: (id: string, aoVivo = false) => jsonFetch<LessonFull>(`/api/lessons/${id}${aoVivo ? '?aoVivo=1' : ''}`),
   saveProgress: (id: string, body: { position_sec: number; furthest_sec: number; duration_sec: number | null }) =>
     jsonFetch<void>(`/api/lessons/${id}/progress`, { method: 'PATCH', body: JSON.stringify(body) }),
   setComplete: (id: string, completed: boolean) =>
