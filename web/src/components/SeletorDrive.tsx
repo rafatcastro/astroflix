@@ -34,8 +34,13 @@ export default function SeletorDrive({
   onColarLink,
   aoAdicionar,
   aoOrganizar,
+  titulo,
+  dica,
 }: {
   modo?: 'pdfs' | 'curso';
+  /** Título e dica no lugar dos do modo (a "Nova categoria" escolhe a pasta da categoria). */
+  titulo?: string;
+  dica?: string;
   categoriaId?: string;
   onClose: () => void;
   /** Para o que não aparece na lista (link de outra pessoa que não foi aberto): o diálogo do link. */
@@ -164,8 +169,10 @@ export default function SeletorDrive({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="border-b border-neutral-800 p-4">
-          <div className="font-medium text-neutral-100">{modo === 'curso' ? 'Curso do Google Drive' : 'Do Google Drive'}</div>
-          {modo === 'curso' && <p className="mt-1 text-xs text-neutral-500">Entre na pasta do curso e use “Usar esta pasta”.</p>}
+          <div className="font-medium text-neutral-100">{titulo ?? (modo === 'curso' ? 'Curso do Google Drive' : 'Do Google Drive')}</div>
+          {(dica || modo === 'curso') && (
+            <p className="mt-1 text-xs text-neutral-500">{dica ?? 'Entre na pasta do curso e use “Usar esta pasta”.'}</p>
+          )}
           <div className="mt-3 flex gap-1">
             {(['root', 'compartilhados'] as const).map((r) => (
               <button

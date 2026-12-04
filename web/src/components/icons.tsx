@@ -263,6 +263,14 @@ export function ChevronRight(p: IconProps) {
   );
 }
 
+export function ChevronDown(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="m6 9 6 6 6-6" />
+    </Svg>
+  );
+}
+
 export function Pencil(p: IconProps) {
   return (
     <Svg {...p}>

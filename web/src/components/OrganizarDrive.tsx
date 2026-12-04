@@ -81,10 +81,13 @@ const plural = (n: number, um: string, varios: string) => `${n.toLocaleString('p
 export default function OrganizarDrive({
   link,
   categoriaId,
+  categoriaPelaPasta = false,
   onClose,
 }: {
   link: string;
   categoriaId?: string;
+  /** "Nova categoria → Do Google Drive": a pasta escolhida é a categoria de todos os cursos dela. */
+  categoriaPelaPasta?: boolean;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -120,7 +123,7 @@ export default function OrganizarDrive({
   }, [arvore]);
   const categoriaPadrao = categoriaId ?? categorias?.[0]?.id ?? 'nova:Geral';
   const sugestaoDeCategoria = (id: string): string => {
-    const tema = arvore ? temaDe(id, arvore, pais, nomesOriginais) : null;
+    const tema = !arvore ? null : categoriaPelaPasta ? arvore.nome : temaDe(id, arvore, pais, nomesOriginais);
     if (!tema) return categoriaPadrao;
     const igual = categorias?.find((c) => normalizar(c.name) === normalizar(tema));
     return igual ? igual.id : `nova:${tema.trim()}`;
@@ -509,6 +512,7 @@ export default function OrganizarDrive({
             Organizar antes de importar
           </div>
           <p className="mt-1 text-sm text-neutral-400">
+            {categoriaPelaPasta && arvore ? `A pasta “${arvore.nome}” vira a categoria dos cursos (dá para trocar em cada um). ` : ''}
             Marque cada pasta que é um curso. Dentro dele, as pastas viram módulos; desmarque o que não quer. Ao salvar, a pasta
             “Astroflix” do seu Drive recebe essa organização com atalhos, sem mexer nos arquivos originais.
           </p>

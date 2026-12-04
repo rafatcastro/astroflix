@@ -6,12 +6,15 @@ import { useCollections, useCourses } from '../api/hooks';
 import { caminhoDaCategoria } from '../components/CabecalhoCategoria';
 import ApagarCategoria from '../components/ApagarCategoria';
 import DialogoCategoria from '../components/DialogoCategoria';
+import DriveLinkModal from '../components/DriveLinkModal';
+import OrganizarDrive from '../components/OrganizarDrive';
+import SeletorDrive from '../components/SeletorDrive';
 import { CampoBusca } from '../components/CampoBusca';
 import { ResultadosDaBusca } from '../components/BuscaGeral';
 import { ContinuarDeOnde } from '../components/ContinuarDeOnde';
 import { EstudoDeHoje, PainelEstudo } from '../components/Pomodoro';
 import { AlertaRevisao, PainelRevisao } from '../components/Revisao';
-import { Plus, Settings as SettingsIcon } from '../components/icons';
+import { ChevronDown, Plus, Settings as SettingsIcon } from '../components/icons';
 
 // O menu principal: as categorias (Pós, Concurso, Inglês…), a última aberta
 // primeiro. Cada uma junta cursos, PDFs e questões. Tudo mora numa categoria: o
@@ -32,6 +35,11 @@ export default function Categorias() {
   const { data: cursos } = useCourses();
   const { data: docs } = useQuery({ queryKey: ['documentos', 'todos'], queryFn: () => api.listarDocumentos() });
   const [criando, setCriando] = useState(false);
+  // "Nova categoria" abre um menu: criar do zero ou a partir de uma pasta do Drive,
+  // que vira a categoria com os cursos dela (passando por "Organizar antes de importar").
+  const [menuNova, setMenuNova] = useState<{ x: number; y: number } | null>(null);
+  const [doDrive, setDoDrive] = useState<'pasta' | 'link' | null>(null);
+  const [organizar, setOrganizar] = useState<string | null>(null);
   const [editando, setEditando] = useState<Collection | null>(null);
   // Menu do botão direito (ou do ⋯, para quem usa o teclado), na posição do clique.
   const [menu, setMenu] = useState<{ c: Collection; x: number; y: number } | null>(null);
@@ -76,6 +84,11 @@ export default function Categorias() {
     atualizar();
   }
 
+  const abrirMenuNova = (e: MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenuNova({ x: r.right, y: r.bottom + 4 });
+  };
+
   const abrirMenu = (c: Collection) => (e: MouseEvent) => {
     e.preventDefault();
     setMenu({ c, x: e.clientX, y: e.clientY });
@@ -110,10 +123,12 @@ export default function Categorias() {
           </Link>
           <button
             type="button"
-            onClick={() => setCriando(true)}
+            aria-haspopup="menu"
+            aria-expanded={!!menuNova}
+            onClick={abrirMenuNova}
             className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
-            <Plus size={18} /> Nova categoria
+            <Plus size={18} /> Nova categoria <ChevronDown size={16} />
           </button>
         </div>
       </header>
@@ -170,10 +185,12 @@ export default function Categorias() {
           </p>
           <button
             type="button"
-            onClick={() => setCriando(true)}
+            aria-haspopup="menu"
+            aria-expanded={!!menuNova}
+            onClick={abrirMenuNova}
             className="mt-5 inline-flex h-11 items-center gap-1.5 rounded-lg bg-white px-4 text-sm font-medium text-neutral-900 hover:bg-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
-            <Plus size={18} /> Criar categoria
+            <Plus size={18} /> Criar categoria <ChevronDown size={16} />
           </button>
         </div>
       )}
@@ -219,6 +236,69 @@ export default function Categorias() {
           </div>
         </>
       )}
+
+      {menuNova && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setMenuNova(null)} onContextMenu={(e) => (e.preventDefault(), setMenuNova(null))} />
+          <div
+            role="menu"
+            aria-label="Nova categoria"
+            className="fixed z-40 w-64 overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 py-1 shadow-lg shadow-black/40"
+            style={{ left: Math.max(8, Math.min(menuNova.x - 256, window.innerWidth - 264)), top: Math.min(menuNova.y, window.innerHeight - 140) }}
+            onKeyDown={(e) => e.key === 'Escape' && setMenuNova(null)}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              autoFocus
+              className="block w-full px-3 py-2.5 text-left text-sm hover:bg-neutral-800 focus:bg-neutral-800 focus:outline-none"
+              onClick={() => {
+                setMenuNova(null);
+                setCriando(true);
+              }}
+            >
+              <div>Criar do zero</div>
+              <div className="mt-0.5 text-xs text-neutral-500">Só o nome e o emoji; o conteúdo entra depois</div>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="block w-full px-3 py-2.5 text-left text-sm hover:bg-neutral-800 focus:bg-neutral-800 focus:outline-none"
+              onClick={() => {
+                setMenuNova(null);
+                setDoDrive('pasta');
+              }}
+            >
+              <div>Do Google Drive</div>
+              <div className="mt-0.5 text-xs text-neutral-500">Uma pasta do Drive vira a categoria, com os cursos dela</div>
+            </button>
+          </div>
+        </>
+      )}
+
+      {doDrive === 'pasta' && (
+        <SeletorDrive
+          modo="curso"
+          titulo="Categoria do Google Drive"
+          dica="Entre na pasta que reúne os cursos e use “Usar esta pasta”. O nome dela vira o da categoria."
+          onClose={() => setDoDrive(null)}
+          onColarLink={() => setDoDrive('link')}
+          aoOrganizar={(l) => {
+            setDoDrive(null);
+            setOrganizar(l);
+          }}
+        />
+      )}
+      {doDrive === 'link' && (
+        <DriveLinkModal
+          onClose={() => setDoDrive(null)}
+          aoOrganizar={(l) => {
+            setDoDrive(null);
+            setOrganizar(l);
+          }}
+        />
+      )}
+      {organizar && <OrganizarDrive link={organizar} categoriaPelaPasta onClose={() => setOrganizar(null)} />}
 
       {criando && <DialogoCategoria onSalvar={criar} onCancelar={() => setCriando(false)} />}
       {editando && (
