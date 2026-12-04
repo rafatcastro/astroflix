@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
-import { useCourse, useSetComplete } from '../api/hooks';
+import { useCourse, useMarcarModulo, useSetComplete } from '../api/hooks';
 import { api, materialUrl, type MaterialDTO } from '../api/client';
 import { cliqueFora } from '../lib/desktop';
 import { KIND_LABEL } from './MaterialsSection';
@@ -9,7 +9,7 @@ import { arvoreDoCurso, buscarNaArvore, caminhoDaAula, type No } from '../lib/ar
 import { CampoBusca } from './CampoBusca';
 import { ChevronRight } from './icons';
 import { CapaAula } from './CapaAula';
-import { BotaoConcluida, CaixaConcluida, moduloConcluido } from './CaixaConcluida';
+import { BotaoConcluida, moduloConcluido } from './CaixaConcluida';
 
 // Lista de aulas ao lado do vídeo (estilo YouTube): fica sempre à vista, então
 // trocar de aula não pede abrir painel nem sair da tela cheia. A aula atual vem
@@ -29,6 +29,7 @@ export default function PlaylistSidebar({
   const atualRef = useRef<HTMLButtonElement>(null);
   const arvore = data ? arvoreDoCurso(data) : [];
   const setComplete = useSetComplete(courseId);
+  const marcarModulo = useMarcarModulo(courseId);
   const [visualizado, setVisualizado] = useState<Visualizado>(null);
   const fecharVisualizador = useCallback(() => setVisualizado(null), []);
   const caminhoAtual = caminhoDaAula(arvore, currentLessonId).join('\n');
@@ -100,26 +101,37 @@ export default function PlaylistSidebar({
         const id = `pasta-${no.chave}`;
         return (
           <section key={no.chave}>
-            <button
-              type="button"
-              onClick={() => alternar(no.chave)}
-              aria-expanded={aberto}
-              aria-controls={id}
+            <div
               style={recuo}
-              className={`flex w-full items-center gap-1.5 bg-neutral-950 pb-1 pr-3 pt-3 text-left text-xs hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 ${
-                profundidade === 0 ? 'sticky top-0 z-10' : ''
-              }`}
+              className={`flex w-full items-center gap-0.5 bg-neutral-950 pr-3 pt-2 text-xs ${profundidade === 0 ? 'sticky top-0 z-10' : ''}`}
             >
-              <ChevronRight
-                size={14}
-                className={`shrink-0 text-neutral-500 transition-transform motion-reduce:transition-none ${aberto ? 'rotate-90' : ''}`}
-              />
-              {no.aulas.length > 0 && <CaixaConcluida feito={moduloFeito} size={13} />}
-              <span className="min-w-0 flex-1 truncate font-medium text-neutral-300">{no.nome}</span>
-              <span className={`shrink-0 ${moduloFeito ? 'text-green-400' : 'text-neutral-500'}`}>
-                {no.aulas.length ? `${feitas}/${no.aulas.length}` : `${no.materiais} arquivo${no.materiais === 1 ? '' : 's'}`}
-              </span>
-            </button>
+              {/* Fora do botão de abrir (botão dentro de botão não existe): marcar não abre. */}
+              {no.aulas.length > 0 && (
+                <BotaoConcluida
+                  doModulo
+                  feito={moduloFeito}
+                  size={13}
+                  className="h-7 w-7"
+                  onMudar={(v) => marcarModulo.mutate({ aulas: no.aulas, completed: v })}
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => alternar(no.chave)}
+                aria-expanded={aberto}
+                aria-controls={id}
+                className="flex min-w-0 flex-1 items-center gap-1.5 py-1 text-left hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600"
+              >
+                <ChevronRight
+                  size={14}
+                  className={`shrink-0 text-neutral-500 transition-transform motion-reduce:transition-none ${aberto ? 'rotate-90' : ''}`}
+                />
+                <span className="min-w-0 flex-1 truncate font-medium text-neutral-300">{no.nome}</span>
+                <span className={`shrink-0 ${moduloFeito ? 'text-green-400' : 'text-neutral-500'}`}>
+                  {no.aulas.length ? `${feitas}/${no.aulas.length}` : `${no.materiais} arquivo${no.materiais === 1 ? '' : 's'}`}
+                </span>
+              </button>
+            </div>
             {aberto && <div id={id}>{nivel(no.filhos, profundidade + 1)}</div>}
           </section>
         );

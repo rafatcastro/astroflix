@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, type FiltroFlashcards } from './client';
+import { api, type FiltroFlashcards, type LessonDTO } from './client';
 import { autorizarNoGoogle } from './driveAuth';
 
 export const useCourses = (archived?: boolean) => useQuery({ queryKey: ['courses', { archived: !!archived }], queryFn: () => api.listCourses(archived) });
@@ -59,6 +59,22 @@ export function useSetComplete(courseId?: string) {
   return useMutation({
     mutationFn: ({ id, completed }: { id: string; completed: boolean }) => api.setComplete(id, completed),
     onSuccess: () => {
+      if (courseId) qc.invalidateQueries({ queryKey: ['course', courseId] });
+      qc.invalidateQueries({ queryKey: ['courses'] });
+    },
+  });
+}
+
+// O checkbox do módulo: marca (ou desmarca, se já estava todo visto) cada aula de
+// dentro, em qualquer nível. Só manda as que mudam; a que sumiu do disco fica.
+export function useMarcarModulo(courseId?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ aulas, completed }: { aulas: LessonDTO[]; completed: boolean }) => {
+      const mudam = aulas.filter((l) => !l.missing && l.completed !== completed);
+      for (let i = 0; i < mudam.length; i += 8) await Promise.all(mudam.slice(i, i + 8).map((l) => api.setComplete(l.id, completed)));
+    },
+    onSettled: () => {
       if (courseId) qc.invalidateQueries({ queryKey: ['course', courseId] });
       qc.invalidateQueries({ queryKey: ['courses'] });
     },

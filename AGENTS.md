@@ -195,17 +195,17 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   Login antigo sem o `drive.file`: o 403 `insufficientPermissions` vira `sem-permissao-escrita` e a
   tela pede "Dar permissão". O `drive.file` precisa estar na tela de consentimento do Google Cloud. **Downloads** (`drive/baixar.ts`, Drive e Telegram, uma fila só), dois
   pedidos com destinos diferentes. **Abrir uma aula** (`GET /api/lessons/:id` →
-  `baixador.pedirAula`) **só baixa quando ela não toca na janela e não há o ao vivo** (`lessons.playable=0`: `.ts`,
-  `.mkv`…, ou o `.mp4` em HEVC que falhou no player e pediu `POST /api/lessons/:id/preparar`): só ela
-  vai para o **cache automático** (`cache-aulas.ts`, `DATA_DIR/cache/<lessonId>.<ext>`, tabela
-  `cache_aulas` v14, só local), é convertida lá e passa na frente (interrompe o arquivo atual, o
-  `.part` fica). A aula que toca vem direto da origem, sem ocupar disco (antes a aberta e as 2
-  seguintes iam sempre para o cache). O cache é a **única coisa que o app apaga sozinho**: a aula
-  sai ao ser concluída (`aulaConcluida`; a aberta só quando outra abre, senão o fim dela iria à
-  origem, que não toca) e depois de 24 h sem uso (`varrerCacheInativo`, ao abrir e a cada hora); ao
-  abrir, `descartarNaoConvertidos` tira o que não foi convertido e toca. O limite (padrão 10 GB, de 2
-  a 100 GB, Configurações → Armazenamento) continua como teto: passou, saem as concluídas e depois as
-  usadas há mais tempo; a aula aberta nunca. Aula maior que o limite não entra e toca pela rede. Excluir o curso apaga o cache
+  `baixador.pedirAula`) **adianta as 2 seguintes não concluídas** para o **cache automático**
+  (`cache-aulas.ts`, `DATA_DIR/cache/<lessonId>.<ext>`, tabela `cache_aulas` v14, só local), para abrirem do
+  disco sem esperar a rede; a aberta só vai para lá quando não toca na janela e não há o ao vivo
+  (`lessons.playable=0`: `.ts`, `.mkv`…, ou o `.mp4` em HEVC que falhou no player e pediu
+  `POST /api/lessons/:id/preparar`), e é convertida lá e passa na frente (interrompe o arquivo atual, o
+  `.part` fica). A aula que já está no disco ("Baixar", curso local) nunca vai para o cache. O cache é a
+  **única coisa que o app apaga sozinho**: a aula sai ao ser concluída (`aulaConcluida`; a aberta só quando
+  outra abre, senão o fim dela iria à origem, que não toca), ao abrir e a cada hora (`varrerInativos`). Não
+  há prazo de uso (12/2026: o de 24 h apagava as adiantadas antes de a pessoa voltar). O limite (padrão 10 GB,
+  de 2 a 100 GB, Configurações → Armazenamento) segura o disco: passou, saem as concluídas e depois as usadas
+  há mais tempo; a aberta e as adiantadas nunca. Aula maior que o limite não entra e toca pela rede. Excluir o curso apaga o cache
   dele; `varrerCache` tira o que ficou sem dono ao abrir. **"Baixar"** (botão direito da aula, menu ⋯
   do curso, do cartão e da categoria) grava na **pasta Downloads do sistema** (`armazenamento.ts`,
   sem escolha nas Configurações) com o nome real, `<raiz>/<curso>/<rel_path>`,

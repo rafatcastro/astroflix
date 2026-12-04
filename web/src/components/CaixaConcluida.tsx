@@ -23,20 +23,40 @@ export function CaixaConcluida({ feito, size = 14, className = '' }: { feito: bo
 
 // A caixa que marca e desmarca (listas de aulas): a área de toque é maior que o
 // quadrado, para não errar o clique numa lista apertada.
-export function BotaoConcluida({ feito, onMudar, size = 16 }: { feito: boolean; onMudar: (feito: boolean) => void; size?: number }) {
+export function BotaoConcluida({
+  feito,
+  onMudar,
+  size = 16,
+  doModulo = false,
+  className = 'h-9 w-9',
+}: {
+  feito: boolean;
+  onMudar: (feito: boolean) => void;
+  size?: number;
+  /** O do módulo marca todas as aulas de dentro. */
+  doModulo?: boolean;
+  className?: string;
+}) {
+  const rotulo = doModulo
+    ? feito
+      ? 'Desmarcar todas as aulas do módulo'
+      : 'Marcar todas as aulas do módulo como concluídas'
+    : feito
+      ? 'Desmarcar como concluída'
+      : 'Marcar como concluída';
   return (
     <button
       type="button"
       role="checkbox"
       aria-checked={feito}
-      aria-label={feito ? 'Desmarcar como concluída' : 'Marcar como concluída'}
-      title={feito ? 'Desmarcar como concluída' : 'Marcar como concluída'}
+      aria-label={rotulo}
+      title={rotulo}
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
         onMudar(!feito);
       }}
-      className="grid h-9 w-9 shrink-0 place-items-center rounded hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+      className={`grid ${className} shrink-0 place-items-center rounded hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600`}
     >
       <CaixaConcluida feito={feito} size={size} />
     </button>

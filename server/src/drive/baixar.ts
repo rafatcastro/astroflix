@@ -30,12 +30,12 @@ import { FalhaTelegram } from '../telegram/tipos';
 //
 // Dois tipos de pedido, na mesma fila para nunca baixarem o mesmo arquivo ao
 // mesmo tempo (antes eram duas filas, e isso acontecia):
-// - a janela: abrir uma aula num formato que a janela não toca (.ts, .mkv…, ou
-//   um .mp4 que falhou no player, `/preparar`) traz só ela para o CACHE
-//   automático (cache-aulas.ts), onde é convertida. A aula que toca vem da
-//   origem e não ocupa disco: antes a aberta e as 2 seguintes eram sempre
-//   gravadas, e o dono preferiu esperar a rede a gastar o disco. É o que passa
-//   na frente: interrompe o arquivo atual (o `.part` fica) e volta de onde parou;
+// - a janela: abrir uma aula traz as JANELA seguintes não concluídas para o
+//   CACHE automático (cache-aulas.ts, ~10 GB), para abrirem do disco; a aberta
+//   só vem se não toca na janela (.ts, .mkv…, ou o .mp4 que falhou no player,
+//   `/preparar`), para ser convertida lá. A que já está no disco ("Baixar") não
+//   vai para o cache. É o que passa na frente: interrompe o arquivo atual (o
+//   `.part` fica) e volta de onde parou;
 // - o "Baixar" (a aula, o curso inteiro com aulas e materiais), para a pasta de
 //   armazenamento, permanente: um curso por vez, com progresso, retomada ao abrir
 //   o app e novas tentativas sozinho. A aula que já está no cache é movida de lá,
@@ -43,6 +43,8 @@ import { FalhaTelegram } from '../telegram/tipos';
 // O que o "Baixar" trouxe nunca é apagado aqui; só o cache se limpa sozinho.
 
 const CHAVE_HEVC = 'player.hevc';
+/** Aulas seguintes à aberta que já vão para o cache. */
+export const JANELA = 2;
 
 /** O que o player desta máquina toca, informado pela interface ao abrir. */
 export function capacidadesSalvas(db: Db): Capacidades {
@@ -128,11 +130,11 @@ export interface EstadoDownload {
 }
 
 export interface Baixador {
-  /** A pessoa abriu esta aula: se ela precisa de conversão (playable=0), baixa para o cache antes de tudo. */
+  /** A pessoa abriu esta aula: as próximas JANELA (e ela, se precisa de conversão) vão para o cache antes de tudo. */
   pedirAula(lessonId: string): void;
   /** A aula foi concluída: sai do cache já, ou, se é a aberta, quando outra abrir. */
   aulaConcluida(lessonId: string): void;
-  /** Tira do cache as concluídas e as sem uso há 24 h (fora a aberta). */
+  /** Tira do cache as concluídas (fora a aberta). */
   varrerInativos(): void;
   janela(courseId: string): EstadoJanela;
   /** "Baixar" no botão direito da aula: entra no fim da janela, sem interromper nada. */
@@ -580,14 +582,19 @@ export function criarBaixador(deps: {
       ultimaPedida = lessonId;
       // A concluída que era a aberta deixou de ser: agora pode sair do cache.
       baixador.varrerInativos();
-      // Só a aberta, e só se não toca na janela: a que toca vem da origem. Mesmo
-      // concluída (a pessoa voltou para rever), senão a conversão não existiria.
+      // A aberta só se não toca na janela (a que toca já está vindo da origem, e
+      // baixá-la junto dividiria a banda com o player); as JANELA seguintes não
+      // concluídas, sempre, para abrirem do disco e sem esperar a rede. Em 11/2026
+      // o cache era só para conversão, e o dono preferiu voltar a adiantar as
+      // próximas com um cache de ~10 GB a esperar a rede a cada aula.
       const linhas = db
         .prepare(
-          `SELECT l.id, l.rel_path, l.remote_id, l.size_bytes FROM lessons l
-           WHERE l.id=? AND l.playable=0 AND l.missing=0 AND l.remote_id IS NOT NULL`,
+          `SELECT l.id, l.rel_path, l.remote_id, l.size_bytes FROM lessons l LEFT JOIN progress p ON p.lesson_id = l.id
+           WHERE l.course_id=? AND l.missing=0 AND l.remote_id IS NOT NULL
+             AND ((l.id = ? AND l.playable=0) OR (l.order_index > ? AND COALESCE(p.completed, 0) = 0))
+           ORDER BY (l.id = ?) DESC, l.order_index LIMIT ?`,
         )
-        .all(lessonId) as Linha[];
+        .all(aula.course_id, lessonId, aula.order_index, lessonId, JANELA + 1) as Linha[];
       // Para o cache; a já baixada ("Baixar") ou já no cache não vai de novo.
       janela = linhas
         .map((l) => itemDe('aula', aula.course_id, l, 'cache'))

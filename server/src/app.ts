@@ -43,7 +43,7 @@ import { contaRoutes } from './routes/conta';
 import { documentosRoutes } from './routes/documentos';
 import { credenciaisGoogle, descartarCredenciaisSalvas } from './drive/credenciais';
 import { migrarCacheAntigo } from './armazenamento';
-import { descartarNaoConvertidos, varrerCache } from './cache-aulas';
+import { varrerCache } from './cache-aulas';
 import { criarFilaCapas } from './media/fila-capas';
 import { varrerCapas } from './media/thumbs';
 import { hasFfmpeg } from './media/ffmpeg';
@@ -216,9 +216,8 @@ export function buildApp(
       // O cache antigo (nomes por id) vira a pasta de armazenamento antes de a fila começar.
       migrarCacheAntigo(db, config);
       // O cache sem dono (curso apagado pela sincronização, troca de conta, `.part` antigo).
-      descartarNaoConvertidos(db);
       varrerCache(db, config, drive.baixador.janelaAtual());
-      // A concluída e a parada há 24 h saem do cache, ao abrir e a cada hora.
+      // A concluída sai do cache, ao abrir e a cada hora.
       drive.baixador.varrerInativos();
       varrer = setInterval(() => drive.baixador.varrerInativos(), 60 * 60 * 1000);
       varrer.unref();

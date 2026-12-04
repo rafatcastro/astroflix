@@ -2,7 +2,7 @@ import { useCallback, useDeferredValue, useRef, useState, useEffect, type DragEv
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OpcoesDeRevisao } from '../components/Revisao';
-import { useCourse, useDownloads, useSetComplete } from '../api/hooks';
+import { useCourse, useDownloads, useMarcarModulo, useSetComplete } from '../api/hooks';
 import { FaGoogleDrive, FaTelegram } from 'react-icons/fa6';
 import { CircleCheck, Download as IconeDownload, Folder, LoaderCircle, Puzzle } from 'lucide-react';
 import { formatBytes, formatDuration, percent } from '../lib/format';
@@ -49,6 +49,7 @@ export default function Course() {
   const { data, isLoading } = useCourse(id);
   const nomeCategoria = useNomeCategoria(data?.collectionId ?? SEM);
   const setComplete = useSetComplete(id);
+  const marcarModulo = useMarcarModulo(id);
   const navigate = useNavigate();
   const [view, setView] = useState<'list' | 'grid'>(() => getPref<'list' | 'grid'>('course.view', 'list'));
   const [gridSize, setGridSize] = useState<number>(() => getPref<number>('course.gridSize', 200));
@@ -378,7 +379,17 @@ export default function Course() {
           {...(ehSub ? soltarEm(no.chave) : {})}
           className={`${profundidade ? 'ml-2 border-l border-neutral-800 pl-3' : ''}${ehSub && alvoSub === no.chave ? ' rounded-lg ring-2 ring-blue-600' : ''}`}
         >
-          <h2 className="mb-1">
+          <h2 className="mb-1 flex items-center gap-1">
+            {/* Fora do botão de recolher (botão dentro de botão não existe): marcar não recolhe. */}
+            {no.aulas.length > 0 && (
+              <BotaoConcluida
+                doModulo
+                feito={moduloFeito}
+                size={profundidade ? 13 : 15}
+                className="h-8 w-8"
+                onMudar={(v) => marcarModulo.mutate({ aulas: no.aulas, completed: v })}
+              />
+            )}
             <button
               type="button"
               onClick={() => alternarModulo(no.chave)}
@@ -392,7 +403,6 @@ export default function Course() {
                 size={16}
                 className={`shrink-0 text-neutral-500 transition-transform motion-reduce:transition-none ${recolhido ? '' : 'rotate-90'}`}
               />
-              {no.aulas.length > 0 && <CaixaConcluida feito={moduloFeito} size={profundidade ? 13 : 15} />}
               <span className="min-w-0 flex-1 truncate">{no.nome}</span>
               <span className={`shrink-0 text-xs font-normal ${moduloFeito ? 'text-green-400' : 'text-neutral-500'}`}>
                 {no.aulas.length ? `${concluidas}/${no.aulas.length}` : `${no.materiais} arquivo${no.materiais === 1 ? '' : 's'}`}
