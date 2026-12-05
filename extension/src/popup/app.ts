@@ -176,3 +176,81 @@ export async function textosDoSeletor(tabId: number, seletor: string): Promise<s
   });
   return r?.result ?? null;
 }
+
+// ---------- Udemy ----------
+
+/** O slug do curso numa página da Udemy (udemy.com/course/<slug>/…), ou null. */
+export function slugDaUdemy(url: string | undefined): string | null {
+  try {
+    const u = new URL(url ?? '');
+    if (!/(^|\.)udemy\.com$/i.test(u.hostname)) return null;
+    const m = /^\/course\/([^/]+)/.exec(u.pathname);
+    return m && m[1] !== 'course-dashboard-redirect' ? m[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface CurriculoUdemy {
+  status?: number;
+  etapa?: string;
+  id?: number;
+  titulo?: string;
+  itens?: unknown[];
+}
+
+/**
+ * O currículo do curso, lido de dentro da aba (com a sessão da pessoa). Vai sem
+ * os endereços dos vídeos, que são assinados, vencem e pesariam no pedido: o app
+ * só precisa saber o que é vídeo e o que tem DRM; o endereço vem na hora de baixar.
+ */
+export async function curriculoDaUdemy(tabId: number, slug: string): Promise<CurriculoUdemy> {
+  const [r] = await chrome.scripting.executeScript({
+    target: { tabId },
+    args: [slug],
+    func: async (s: string) => {
+      const t = (document.cookie.match(/(?:^|; )access_token=([^;]+)/) || [])[1];
+      const h: Record<string, string> = { Accept: 'application/json, text/plain, */*', 'X-Requested-With': 'XMLHttpRequest' };
+      if (t) Object.assign(h, { Authorization: `Bearer ${t}`, 'X-Udemy-Authorization': `Bearer ${t}` });
+      const get = async (u: string) => {
+        const r = await fetch(u, { headers: h, credentials: 'include' });
+        return { status: r.status, json: r.ok ? await r.json().catch(() => null) : null };
+      };
+      const curso = await get(`/api-2.0/courses/${s}/?fields[course]=id,title`);
+      if (!curso.json?.id) return { etapa: 'curso', status: curso.status };
+      type Fonte = { type?: string };
+      type Item = { _class: string; id: number; title?: string; is_published?: boolean; asset?: Record<string, unknown> | null };
+      const itens: Item[] = [];
+      let prox: string | null =
+        `/api-2.0/courses/${curso.json.id}/subscriber-curriculum-items/?page_size=200&caching_intent=True` +
+        '&fields[lecture]=title,object_index,asset,is_published&fields[chapter]=title,object_index&fields[quiz]=title' +
+        '&fields[asset]=asset_type,length,media_sources,stream_urls,media_license_token,course_is_drmed';
+      while (prox) {
+        const r = await get(prox);
+        if (!r.json) return { etapa: 'curriculo', status: r.status };
+        for (const it of (r.json.results ?? []) as Item[]) {
+          const a = it.asset;
+          itens.push({
+            _class: it._class,
+            id: it.id,
+            title: it.title,
+            is_published: it.is_published,
+            asset: a
+              ? {
+                  asset_type: a.asset_type,
+                  length: a.length,
+                  course_is_drmed: a.course_is_drmed,
+                  media_license_token: a.media_license_token ? 'sim' : null,
+                  media_sources: ((a.media_sources as Fonte[] | null) ?? []).map((m) => ({ type: m.type })),
+                  stream_urls: { Video: (((a.stream_urls as { Video?: Fonte[] } | null)?.Video ?? []) as Fonte[]).map((v) => ({ type: v.type })) },
+                }
+              : null,
+          });
+        }
+        prox = r.json.next ?? null;
+      }
+      return { id: curso.json.id, titulo: curso.json.title, itens };
+    },
+  });
+  return (r?.result ?? { etapa: 'aba' }) as CurriculoUdemy;
+}

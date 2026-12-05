@@ -10,7 +10,7 @@ import { baixarVideo, listar, temYtDlp, type VideoAchado } from './ytdlp';
 import { cabecalhoDeLogin, candidatosDaPagina, lerPagina, loginMascarado, mandaLogin, type Candidato } from './pagina';
 import { obterNavegador, type Navegador } from './navegador';
 import { createLimiter } from '../media/ffmpeg';
-import { ehAulaUdemy, ehUdemy, enderecoDaAula, lerCursoUdemy } from './udemy';
+import { aulasQueridas, ehAulaUdemy, ehUdemy, enderecoDaAula, lerCursoUdemy, precisaDeEndereco } from './udemy';
 
 // Importar por link: a pessoa cola o link de uma página (uma playlist do YouTube,
 // a página de um curso), o app acha os vídeos, ela revisa a lista e confirma.
@@ -599,7 +599,7 @@ async function importarCurso(db: Db, config: AppConfig, courseId: string): Promi
     const mudou: Partial<ItemManifesto> = {};
     // Udemy: o endereço assinado é pedido agora, e cada fonte (HLS, os MP4) é tentada.
     const baixarDaUdemy = async (): Promise<string> => {
-      const e = await enderecoDaAula(config.dataDir, item.url, ac.signal);
+      const e = await enderecoDaAula(config.dataDir, item.url, ac.signal, registrar);
       if (!e) throw new Error('aula da Udemy sem endereço');
       if (e.drm) throw new Error('a aula tem DRM: só toca no site ou no app da Udemy');
       if (!e.urls.length) throw new Error('a Udemy não deu o vídeo desta aula');
@@ -1118,4 +1118,24 @@ export function retomarImportacoes(db: Db, config: AppConfig): void {
     const m = lerManifesto(c.root_path);
     if (m?.itens.some((i) => !i.arquivo && !i.erro)) enfileirar(db, config, c.id);
   }
+}
+
+/**
+ * As aulas da Udemy cujo endereço a extensão deve trazer agora: as que o download
+ * está esperando e as próximas da fila (até `max`), para o download não parar.
+ */
+export function pedidosUdemy(db: Db, max = 5): string[] {
+  const lista = aulasQueridas();
+  for (const id of fila) {
+    if (lista.length >= max) break;
+    const curso = db.prepare('SELECT root_path FROM courses WHERE id=?').get(id) as { root_path: string } | undefined;
+    const m = curso ? lerManifesto(curso.root_path) : null;
+    for (const i of m?.itens ?? []) {
+      if (lista.length >= max) break;
+      if (!ehAulaUdemy(i.url) || i.erro || lista.includes(i.url) || !precisaDeEndereco(i.url)) continue;
+      if (i.arquivo && fs.existsSync(path.join(curso!.root_path, ...i.arquivo.split('/')))) continue;
+      lista.push(i.url);
+    }
+  }
+  return lista;
 }

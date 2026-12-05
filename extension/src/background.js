@@ -416,3 +416,108 @@ chrome.runtime.onMessage.addListener((m, _remetente, responder) => {
     responder({ ok: true });
   }
 });
+
+// ---------- Udemy: o app pede, a extensão busca ----------
+
+// O endereço do vídeo de cada aula da Udemy é assinado e vence em horas, então o
+// app não o guarda: a cada 30 s a extensão pergunta quais aulas vêm a seguir no
+// download (GET /api/extensao/udemy/pedidos), pede à Udemy aqui, com a sessão
+// deste Chrome (onde a pessoa já assiste, sem o anti-robô que barra o Chrome
+// invisível do app), e devolve. Sem pedidos, é só um GET no localhost.
+
+const CAMPOS_ASSET = 'asset_type,length,media_sources,stream_urls,media_license_token,course_is_drmed';
+const AULA_UDEMY = /^(https:\/\/[^/]+)\/course\/[^/]+\/learn\/lecture\/(\d+)#curso=(\d+)$/;
+
+chrome.alarms.get('udemy', (a) => {
+  if (!a) chrome.alarms.create('udemy', { periodInMinutes: 0.5 });
+});
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === 'udemy') void atenderUdemy();
+});
+
+// A chave do arquivo que o app grava na pasta da extensão vence a guardada.
+async function chaveAtual() {
+  try {
+    const r = await fetch(chrome.runtime.getURL('astroflix.json'), { cache: 'no-store' });
+    if (r.ok) {
+      const c = await r.json();
+      if (typeof c.chave === 'string' && c.chave) return c.chave;
+    }
+  } catch {
+    /* carregada de outra pasta */
+  }
+  return (await chrome.storage.local.get('chave')).chave ?? null;
+}
+
+let atendendo = false;
+async function atenderUdemy() {
+  if (atendendo) return;
+  atendendo = true;
+  try {
+    const { porta } = await chrome.storage.local.get('porta');
+    const c = await chaveAtual();
+    if (!porta || !c) return;
+    const base = `http://127.0.0.1:${porta}`;
+    const r = await fetch(`${base}/api/extensao/udemy/pedidos`, { headers: { 'X-Astroflix-Chave': c }, signal: AbortSignal.timeout(3000) }).catch(() => null);
+    if (!r?.ok) return;
+    const { aulas = [] } = await r.json();
+    if (!aulas.length) return;
+    const respostas = [];
+    for (const url of aulas) respostas.push(await aulaDaUdemy(url).catch((e) => ({ url, status: null, erro: String(e?.message ?? e) })));
+    await fetch(`${base}/api/extensao/udemy/enderecos`, {
+      method: 'POST',
+      headers: { 'X-Astroflix-Chave': c, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aulas: respostas }),
+    }).catch(() => null);
+  } finally {
+    atendendo = false;
+  }
+}
+
+async function aulaDaUdemy(url) {
+  const m = AULA_UDEMY.exec(url);
+  if (!m) return { url, status: null };
+  const [, origem, aula, curso] = m;
+  const caminho = `/api-2.0/users/me/subscribed-courses/${curso}/lectures/${aula}/?fields[lecture]=asset&fields[asset]=${CAMPOS_ASSET}`;
+  const tok = (await chrome.cookies.get({ url: origem, name: 'access_token' }).catch(() => null))?.value;
+  const headers = { Accept: 'application/json, text/plain, */*', 'X-Requested-With': 'XMLHttpRequest' };
+  if (tok) Object.assign(headers, { Authorization: `Bearer ${tok}`, 'X-Udemy-Authorization': `Bearer ${tok}` });
+  let status = null;
+  let asset = null;
+  try {
+    const r = await fetch(origem + caminho, { headers, credentials: 'include' });
+    status = r.status;
+    if (r.ok) asset = (await r.json()).asset ?? null;
+  } catch {
+    /* tenta pela aba */
+  }
+  // Recusado aqui (o Cloudflare às vezes quer a página): pede de dentro de uma aba da Udemy aberta.
+  if (!asset) {
+    const [aba] = await chrome.tabs.query({ url: `${origem}/*` });
+    if (aba?.id) {
+      const [res] = await chrome.scripting
+        .executeScript({
+          target: { tabId: aba.id },
+          args: [caminho],
+          func: async (c) => {
+            const t = (document.cookie.match(/(?:^|; )access_token=([^;]+)/) || [])[1];
+            const h = { Accept: 'application/json, text/plain, */*', 'X-Requested-With': 'XMLHttpRequest' };
+            if (t) Object.assign(h, { Authorization: `Bearer ${t}`, 'X-Udemy-Authorization': `Bearer ${t}` });
+            const r = await fetch(c, { headers: h, credentials: 'include' });
+            return { status: r.status, asset: r.ok ? ((await r.json()).asset ?? null) : null };
+          },
+        })
+        .catch(() => [null]);
+      if (res?.result) ({ status, asset } = res.result);
+    }
+  }
+  // Para o download: os cookies da Udemy (a chave do HLS sai do domínio dela) e o User-Agent deste Chrome.
+  const cookies = await chrome.cookies.getAll({ domain: new URL(origem).hostname.replace(/^www\./, '') }).catch(() => []);
+  const cabecalhos = [{ nome: 'User-Agent', valor: navigator.userAgent }];
+  if (cookies.length) cabecalhos.push({ nome: 'Cookie', valor: cookies.map((k) => `${k.name}=${k.value}`).join('; ') });
+  return { url, status, asset, cabecalhos };
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.tipo === 'udemy-agora') void atenderUdemy();
+});

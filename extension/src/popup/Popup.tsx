@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   acharApp,
   api,
+  curriculoDaUdemy,
+  slugDaUdemy,
   ERROS,
   lerConfig,
   playlistsComDestino,
@@ -180,6 +182,7 @@ function Principal({ cfg, aba, avisar }: { cfg: Config; aba: chrome.tabs.Tab; av
 
   return (
     <section>
+      {slugDaUdemy(aba.url) && <ImportarUdemy cfg={cfg} aba={aba} avisar={avisar} />}
       <label htmlFor="playlist">Playlist</label>
       <div className="linha">
         {/* Cada playlist e, embaixo dela, as sub-playlists (módulos). O valor é
@@ -243,6 +246,59 @@ function Principal({ cfg, aba, avisar }: { cfg: Config; aba: chrome.tabs.Tab; av
 
       <ImportarVarias aba={aba} valor={valor} avisar={avisar} />
     </section>
+  );
+}
+
+// ---------- Curso da Udemy ----------
+
+// Na página de um curso da Udemy: lê o currículo aqui (com a sessão desta aba) e
+// o app cria o curso, uma seção por módulo. Os downloads seguem no app; o
+// background.js fica trazendo o endereço de cada aula enquanto este Chrome está aberto.
+function ImportarUdemy({ cfg, aba, avisar }: { cfg: Config; aba: chrome.tabs.Tab; avisar: Avisar }) {
+  const [indo, setIndo] = useState(false);
+  const [feito, setFeito] = useState(false);
+
+  async function importar() {
+    const slug = slugDaUdemy(aba.url);
+    if (!slug || !aba.id) return;
+    setIndo(true);
+    avisar('Lendo as aulas do curso…');
+    try {
+      const curso = await curriculoDaUdemy(aba.id, slug);
+      if (curso.etapa) {
+        return avisar(
+          curso.status === 401 || curso.status === 403
+            ? 'A Udemy recusou: entre na sua conta nesta aba e tente de novo.'
+            : `A Udemy não respondeu ao ler o curso (${curso.status ?? curso.etapa}). Recarregue a página e tente de novo.`,
+          'erro',
+        );
+      }
+      const r = await api<{ id: string; aulas: number; drm: number; outros: number }>(cfg, '/api/extensao/udemy/curso', {
+        method: 'POST',
+        body: JSON.stringify({ link: aba.url, curso }),
+      });
+      const fora = [r.drm ? `${r.drm} com DRM` : '', r.outros ? `${r.outros} sem vídeo` : ''].filter(Boolean).join(', ');
+      avisar(`${r.aulas} aula(s) importando no Astroflix${fora ? ` (${fora} ficaram de fora)` : ''}. Deixe o Chrome aberto: a extensão vai passando os vídeos ao app.`, 'ok');
+      setFeito(true);
+      void chrome.runtime.sendMessage({ tipo: 'udemy-agora' });
+    } catch (e) {
+      const m = (e as Error).message;
+      avisar(
+        m === 'drm' ? 'Todas as aulas deste curso têm DRM: a Udemy só deixa assistir no site ou no app dela.' : (ERROS[m] ?? `Não deu: ${m}`),
+        'erro',
+      );
+    } finally {
+      setIndo(false);
+    }
+  }
+
+  return (
+    <div style={{ marginBottom: 12 }}>
+      <button className="principal" disabled={indo || feito} onClick={() => void importar()}>
+        {indo ? 'Importando…' : feito ? 'Curso importado' : 'Importar o curso todo da Udemy'}
+      </button>
+      <p className="aviso">As seções viram módulos. Aulas com DRM ficam de fora.</p>
+    </div>
   );
 }
 

@@ -1,14 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Astroflix",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Manda o vídeo da aula aberta para uma playlist do Astroflix, que baixa e guarda o progresso.",
   "permissions": [
     "webRequest",
     "storage",
     "activeTab",
     "scripting",
-    "tabs"
+    "tabs",
+    "alarms",
+    "cookies"
   ],
   "host_permissions": [
     "<all_urls>"

@@ -6,8 +6,9 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Db } from '../db';
 import type { AppConfig } from '../config';
 import { EXTENSAO, APP_VERSION } from '../bundled';
-import { adicionarAPlaylist, criarPlaylist, destinoDaPlaylist, criarSubPlaylist, listarPlaylists, moverAulaParaSubPlaylist, moverPlaylistParaDentro } from '../links/importar';
+import { adicionarAPlaylist, criarCursoDeLinks, pedidosUdemy, criarPlaylist, destinoDaPlaylist, criarSubPlaylist, listarPlaylists, moverAulaParaSubPlaylist, moverPlaylistParaDentro } from '../links/importar';
 import { acharNavegador } from '../links/navegador';
+import { ehAulaUdemy, ehUdemy, extensaoPerguntou, guardarDaExtensao, montarCurso, type CurriculoBruto } from '../links/udemy';
 import { abrirNoSistema } from './armazenamento';
 
 // A extensão do navegador (extensao/ no repositório): a pessoa abre a aula no
@@ -33,6 +34,16 @@ function chaveConfere(db: Db, req: FastifyRequest): boolean {
   const certa = Buffer.from(chaveDaExtensao(db));
   const dada = Buffer.from(veio);
   return certa.length === dada.length && timingSafeEqual(certa, dada);
+}
+
+/** Os cabeçalhos que vêm da extensão, limpos: nome válido e sem quebra de linha (viraria outro argumento no yt-dlp). */
+function limparCabecalhos(v: unknown): Array<{ nome: string; valor: string }> {
+  return Array.isArray(v)
+    ? (v as Array<{ nome?: unknown; valor?: unknown }>)
+        .filter((c) => typeof c?.nome === 'string' && typeof c?.valor === 'string' && /^[A-Za-z][A-Za-z0-9-]*$/.test(c.nome))
+        .map((c) => ({ nome: c.nome as string, valor: (c.valor as string).replace(/[\r\n]+/g, ' ') }))
+        .slice(0, 10)
+    : [];
 }
 
 const pastaDaExtensao = (config: AppConfig) => path.join(config.dataDir, 'extensao');
@@ -193,13 +204,7 @@ export async function extensaoRoutes(app: FastifyInstance, opts: { db: Db; confi
     const b = req.body as { url?: unknown; titulo?: unknown; pagina?: unknown; cabecalhos?: unknown; modulo?: unknown } | undefined;
     const url = typeof b?.url === 'string' && /^https?:\/\//i.test(b.url) ? b.url : null;
     if (!url) return reply.code(400).send({ error: 'url-invalida' });
-    const cabecalhos = Array.isArray(b?.cabecalhos)
-      ? (b.cabecalhos as Array<{ nome?: unknown; valor?: unknown }>)
-          .filter((c) => typeof c?.nome === 'string' && typeof c?.valor === 'string' && /^[A-Za-z][A-Za-z0-9-]*$/.test(c.nome))
-          // Sem quebra de linha: viraria outro argumento/cabeçalho no yt-dlp.
-          .map((c) => ({ nome: c.nome as string, valor: (c.valor as string).replace(/[\r\n]+/g, ' ') }))
-          .slice(0, 10)
-      : [];
+    const cabecalhos = limparCabecalhos(b?.cabecalhos);
     // Playlist movida para dentro de outra: vai para o módulo dela lá.
     const onde = destinoDaPlaylist(db, (req.params as { id: string }).id, typeof b?.modulo === 'string' && b.modulo ? b.modulo : null);
     if (!onde) return reply.code(404).send({ error: 'playlist-nao-existe' });
@@ -211,5 +216,45 @@ export async function extensaoRoutes(app: FastifyInstance, opts: { db: Db; confi
       modulo: onde.modulo,
     });
     return r ? reply.code(201).send(r) : reply.code(404).send({ error: 'playlist-nao-existe' });
+  });
+
+  // ----- Udemy pela extensão (ver links/udemy.ts) -----
+
+  // O popup leu o currículo na aba da Udemy (o Chrome da pessoa, logado) e manda
+  // aqui: vira um curso de link, com as seções como módulos e sem as aulas com DRM.
+  app.post('/api/extensao/udemy/curso', { bodyLimit: 10 * 1024 * 1024 }, async (req, reply) => {
+    const b = req.body as { link?: unknown; curso?: unknown } | undefined;
+    const link = typeof b?.link === 'string' ? b.link : '';
+    if (!ehUdemy(link) || !b?.curso || typeof b.curso !== 'object') return reply.code(400).send({ error: 'udemy-link' });
+    const u = new URL(link);
+    const slug = /^\/course\/([^/]+)/.exec(u.pathname)?.[1] ?? null;
+    const c = montarCurso(u.origin, slug, b.curso as CurriculoBruto);
+    if (!c.itens.length) return reply.code(400).send({ error: c.drm ? 'drm' : 'sem-videos', drm: c.drm });
+    const id = criarCursoDeLinks(db, config, {
+      titulo: c.titulo ?? 'Curso da Udemy',
+      link: `${u.origin}/course/${slug ?? ''}/`,
+      categoriaId: null,
+      token: null,
+      comLogin: new Set(),
+      itens: c.itens.map((i) => ({ url: i.url, titulo: i.titulo, modulo: i.modulo ?? null })),
+    });
+    return reply.code(201).send({ id, aulas: c.itens.length, drm: c.drm, outros: c.outros });
+  });
+
+  // A extensão pergunta (a cada 30 s) quais aulas precisam de endereço agora...
+  app.get('/api/extensao/udemy/pedidos', async () => {
+    extensaoPerguntou();
+    return { aulas: pedidosUdemy(db) };
+  });
+
+  // ...e devolve o que a Udemy respondeu para cada uma.
+  app.post('/api/extensao/udemy/enderecos', { bodyLimit: 5 * 1024 * 1024 }, async (req, reply) => {
+    const aulas = (req.body as { aulas?: unknown } | undefined)?.aulas;
+    if (!Array.isArray(aulas)) return reply.code(400).send({ error: 'sem-aulas' });
+    for (const a of aulas.slice(0, 50) as Array<{ url?: unknown; status?: unknown; asset?: unknown; cabecalhos?: unknown }>) {
+      if (typeof a?.url !== 'string' || !ehAulaUdemy(a.url)) continue;
+      guardarDaExtensao(a.url, typeof a.status === 'number' ? a.status : null, a.asset, limparCabecalhos(a.cabecalhos));
+    }
+    return reply.code(204).send();
   });
 }

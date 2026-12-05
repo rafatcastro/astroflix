@@ -291,7 +291,14 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   Aula com DRM (Widevine: `media_license_token`, ou só DASH) fica de fora, e o log conta quantas; tudo com
   DRM dá o erro `drm`. O item guarda a página da aula (`…/learn/lecture/<id>#curso=<id>`, `ehAulaUdemy`) e o
   endereço assinado, que vence em horas, é pedido na hora de baixar cada aula (`enderecoDaAula`: HLS, depois
-  os MP4 do maior para o menor), com os cookies e o User-Agent do perfil para o yt-dlp.
+  os MP4 do maior para o menor), com os cookies e o User-Agent do perfil para o yt-dlp. **Pela extensão** (o
+  caminho preferido, porque o Chrome invisível pode tropeçar no anti-robô): numa página `udemy.com/course/…` o
+  popup mostra "Importar o curso todo da Udemy". Ele lê o currículo dentro da aba (sem os endereços, só os tipos
+  para saber o DRM) e manda para `POST /api/extensao/udemy/curso`. Enquanto o Chrome está aberto, o `background.js`
+  (alarme de 30 s) pergunta `GET /api/extensao/udemy/pedidos` (as aulas que o download espera e as próximas
+  da fila, `pedidosUdemy`), pede o endereço à Udemy com a sessão daquele Chrome (direto ou de dentro de uma aba
+  dela) e devolve em `POST /api/extensao/udemy/enderecos`. O download usa o endereço trazido (válido por 90 min);
+  com a extensão vista nos últimos 2 min, espera até 75 s por ele e, sem ela, usa o Chrome invisível.
 - **Extensão do navegador** (`extension/`, Chrome MV3, workspace com Vite + CRXJS; popup em React em
   `src/popup/`, `src/background.js` em JS puro, sem minificar): a pessoa abre a aula no
   próprio Chrome, já logada, e manda o vídeo para uma **playlist** (um curso de link vazio, criado em

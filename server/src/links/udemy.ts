@@ -92,6 +92,18 @@ interface Asset {
   course_is_drmed?: boolean;
 }
 
+/**
+ * A aula tem DRM? Olha só os tipos das fontes, não os endereços: a extensão manda
+ * o currículo sem eles (assinados e longos, estourariam o pedido).
+ */
+function temDrm(asset: Asset): boolean {
+  if (asset.media_license_token) return true;
+  const tipos = (asset.media_sources ?? []).map((m) => m.type ?? '');
+  if (tipos.some((t) => /mpegurl|video\/mp4/i.test(t)) || (asset.stream_urls?.Video ?? []).length) return false;
+  if (tipos.some((t) => /dash/i.test(t))) return true;
+  return !!asset.course_is_drmed;
+}
+
 /** De onde baixar, na ordem de preferência: o HLS (até 1080p) e os MP4 do maior para o menor. Null = sem vídeo. */
 function fontes(asset: Asset): { drm: boolean; urls: string[] } {
   if (asset.media_license_token) return { drm: true, urls: [] };
@@ -129,18 +141,31 @@ export async function lerCursoUdemy(dataDir: string, link: string, signal: Abort
   const bruto = await comNavegador(dataDir, (nav) =>
     nav.avaliar(`${alvo.origem}/api-2.0/contexts/me/?header=True`, scriptDoCurso(alvo), { signal, maxMs: 120_000 }),
   );
-  const r = JSON.parse(String(bruto ?? '{}')) as {
-    etapa?: string;
-    status?: number;
-    id?: number;
-    titulo?: string;
-    itens?: Array<{ _class: string; id: number; title?: string; asset?: Asset; is_published?: boolean }>;
-  };
+  const r = JSON.parse(String(bruto ?? '{}')) as CurriculoBruto & { etapa?: string; status?: number };
   if (r.etapa) {
     registrar(`udemy: a API respondeu ${r.status} em "${r.etapa}"`);
     if (r.status === 401 || r.status === 403) throw new Error('precisa-entrar');
     throw new Error(r.etapa === 'curso' ? 'udemy-curso' : 'precisa-entrar');
   }
+  const c = montarCurso(alvo.origem, alvo.slug, r, registrar);
+  if (!c.itens.length) throw new Error(c.drm ? 'drm' : 'sem-videos');
+  return { titulo: c.titulo, itens: c.itens };
+}
+
+/** O currículo como a API devolve (o app pelo Chrome invisível, ou a extensão pelo Chrome da pessoa). */
+export interface CurriculoBruto {
+  id?: number;
+  titulo?: string;
+  itens?: Array<{ _class: string; id: number; title?: string; asset?: Asset; is_published?: boolean }>;
+}
+
+/** As aulas em vídeo sem DRM, com a seção de cada uma; as outras só são contadas. */
+export function montarCurso(
+  origem: string,
+  slug: string | null,
+  r: CurriculoBruto,
+  registrar: (msg: string) => void = () => undefined,
+): { titulo: string | null; itens: VideoAchado[]; drm: number; outros: number } {
   const itens: VideoAchado[] = [];
   let modulo: string | null = null;
   let drm = 0;
@@ -157,22 +182,20 @@ export async function lerCursoUdemy(dataDir: string, link: string, signal: Abort
       outros++;
       continue;
     }
-    const f = fontes(asset);
-    if (f.drm) {
+    if (temDrm(asset)) {
       drm++;
       registrar(`udemy: DRM, fica de fora: ${it.title}`);
       continue;
     }
     itens.push({
-      url: `${alvo.origem}/course/${alvo.slug ?? r.id}/learn/lecture/${it.id}#curso=${r.id}`,
+      url: `${origem}/course/${slug ?? r.id}/learn/lecture/${it.id}#curso=${r.id}`,
       titulo: (it.title ?? '').trim() || `Aula ${it.id}`,
       duracaoSec: asset.length && asset.length > 0 ? Math.round(asset.length) : null,
       modulo,
     });
   }
   registrar(`udemy: "${r.titulo}", ${itens.length} aula(s) em vídeo, ${drm} com DRM (de fora), ${outros} sem vídeo (artigo, quiz…)`);
-  if (!itens.length) throw new Error(drm ? 'drm' : 'sem-videos');
-  return { titulo: r.titulo ?? null, itens };
+  return { titulo: r.titulo ?? null, itens, drm, outros };
 }
 
 /**
@@ -180,7 +203,7 @@ export async function lerCursoUdemy(dataDir: string, link: string, signal: Abort
  * cabeçalhos para o yt-dlp: os cookies da Udemy (a chave do HLS sai do domínio
  * dela) e o User-Agent do navegador. Null quando a aula não tem vídeo baixável.
  */
-export async function enderecoDaAula(
+export async function enderecoDoNavegadorDoApp(
   dataDir: string,
   url: string,
   signal: AbortSignal,
@@ -200,4 +223,76 @@ export async function enderecoDaAula(
     if (nav.userAgent) cabecalhos.push({ nome: 'User-Agent', valor: nav.userAgent });
     return { urls: f.urls, cabecalhos, drm: f.drm };
   });
+}
+
+// ---------- A extensão do navegador da pessoa ----------
+
+// O Chrome invisível do app pode tropeçar no anti-robô da Udemy ou ficar sem a
+// sessão. A extensão está no Chrome em que a pessoa já assiste à Udemy, logada:
+// a cada 30 s ela pergunta ao app quais aulas vêm a seguir (pedidosUdemy, em
+// importar.ts), pede o endereço delas à Udemy ali e devolve. O download usa o
+// que ela trouxe; sem a extensão por perto, volta ao Chrome invisível.
+
+interface Endereco {
+  urls: string[];
+  cabecalhos: Cabecalho[];
+  drm: boolean;
+}
+const daExtensao = new Map<string, Endereco & { quando: number }>();
+/** Os endereços assinados duram horas; depois disso, pede de novo. */
+const VALIDADE_MS = 90 * 60_000;
+let contatoDaExtensao = 0;
+const queridas = new Set<string>();
+
+export const extensaoPerguntou = () => void (contatoDaExtensao = Date.now());
+const extensaoPorPerto = () => Date.now() - contatoDaExtensao < 2 * 60_000;
+
+/** A aula ainda precisa que a extensão traga o endereço. */
+export const precisaDeEndereco = (url: string) => {
+  const e = daExtensao.get(url);
+  return !e || Date.now() - e.quando > VALIDADE_MS;
+};
+/** As que o download está esperando agora vão primeiro na lista para a extensão. */
+export const aulasQueridas = () => [...queridas];
+
+export function guardarDaExtensao(url: string, status: number | null, asset: unknown, cabecalhos: Cabecalho[]): void {
+  if (!ehAulaUdemy(url) || status !== 200 || !asset || typeof asset !== 'object') return;
+  const f = fontes(asset as Asset);
+  daExtensao.set(url, { urls: f.urls, drm: f.drm, cabecalhos, quando: Date.now() });
+  queridas.delete(url);
+}
+
+/**
+ * O endereço da aula para o download: o que a extensão trouxe; se ela está por
+ * perto e ainda não trouxe, espera até 75 s (ela pergunta a cada 30 s); senão, o
+ * Chrome invisível do app.
+ */
+export async function enderecoDaAula(
+  dataDir: string,
+  url: string,
+  signal: AbortSignal,
+  registrar: (msg: string) => void,
+): Promise<Endereco | null> {
+  const fresca = () => (precisaDeEndereco(url) ? null : daExtensao.get(url)!);
+  let e: Endereco | null = fresca();
+  if (!e && extensaoPorPerto()) {
+    queridas.add(url);
+    registrar('udemy: esperando a extensão do navegador trazer o endereço…');
+    const fim = Date.now() + 75_000;
+    while (!(e = fresca()) && Date.now() < fim && !signal.aborted) await new Promise((r) => setTimeout(r, 1000));
+    queridas.delete(url);
+  }
+  if (e) {
+    registrar('udemy: endereço trazido pela extensão do navegador');
+    daExtensao.delete(url);
+    return e;
+  }
+  if (signal.aborted) throw new Error('cancelado');
+  registrar('udemy: pedindo o endereço pelo Chrome do app (extensão não respondeu)');
+  try {
+    return await enderecoDoNavegadorDoApp(dataDir, url, signal);
+  } catch (err) {
+    const m = err instanceof Error ? err.message : String(err);
+    throw new Error(`${m}. Deixe o Chrome aberto com a extensão do Astroflix e use "Tentar de novo"`);
+  }
 }
