@@ -284,6 +284,14 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   com `leitura.log` e o HTML recebido (`pagina.html`, ou `resposta.txt` num erro), ficando as 30 mais
   novas. Os downloads de cada curso vão para `.astroflix-link.log` na pasta dele ("Ver log" no aviso de
   erro do curso).
+  **Udemy** (`udemy.ts`): o link de um curso da Udemy não passa pelo yt-dlp nem pela página. O currículo vem
+  da API que o player usa (`api-2.0/.../subscriber-curriculum-items`), pedida **de dentro do Chrome do perfil
+  do Astroflix** (`Navegador.avaliar`: o fetch sai com os cookies do "Entrar no site" e já passado pelo
+  Cloudflare, que recusa o fetch do Node). Cada seção vira uma sub-playlist (`NN - Seção`, `modulo` do item).
+  Aula com DRM (Widevine: `media_license_token`, ou só DASH) fica de fora, e o log conta quantas; tudo com
+  DRM dá o erro `drm`. O item guarda a página da aula (`…/learn/lecture/<id>#curso=<id>`, `ehAulaUdemy`) e o
+  endereço assinado, que vence em horas, é pedido na hora de baixar cada aula (`enderecoDaAula`: HLS, depois
+  os MP4 do maior para o menor), com os cookies e o User-Agent do perfil para o yt-dlp.
 - **Extensão do navegador** (`extension/`, Chrome MV3, workspace com Vite + CRXJS; popup em React em
   `src/popup/`, `src/background.js` em JS puro, sem minificar): a pessoa abre a aula no
   próprio Chrome, já logada, e manda o vídeo para uma **playlist** (um curso de link vazio, criado em

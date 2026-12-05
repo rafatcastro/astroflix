@@ -29,6 +29,8 @@ export interface VideoAchado {
    * pedido de novo.
    */
   pagina?: string;
+  /** A seção do curso (Udemy): vira a subpasta, que o curso mostra como módulo. */
+  modulo?: string | null;
 }
 
 export type ResultadoListar =

@@ -60,6 +60,16 @@ export interface Navegador {
       pararNoVideo?: boolean;
     },
   ): Promise<PaginaRenderizada>;
+  /**
+   * Abre `url` e roda `expressao` (pode ser uma Promise) dentro dela, com os
+   * cookies do perfil: um fetch dali sai como o próprio site, logado e já
+   * passado pela checagem anti-robô (a Udemy recusa o fetch do Node).
+   */
+  avaliar(url: string, expressao: string, opts?: { signal?: AbortSignal; maxMs?: number }): Promise<unknown>;
+  /** Os cookies do perfil para esses endereços (o download leva os do site). */
+  cookies(urls: string[]): Promise<Array<{ name: string; value: string }>>;
+  /** O User-Agent do navegador, sem o "Headless". */
+  userAgent: string | null;
   fechar(): void;
   /** Resolve quando o processo do navegador terminou (o perfil fica livre). */
   fechada: Promise<void>;
@@ -241,6 +251,50 @@ export async function abrirNavegador(executavel: string, opts: { perfil?: string
         await enviar('Target.closeTarget', { targetId }).catch(() => undefined);
       }
     },
+    async avaliar(url, expressao, opts = {}) {
+      const inicio = Date.now();
+      const maxMs = opts.maxMs ?? 60_000;
+      const { targetId } = await enviar('Target.createTarget', { url: 'about:blank' });
+      const { sessionId } = await enviar('Target.attachToTarget', { targetId, flatten: true });
+      const s = (method: string, params: object = {}) => enviar(method, params, sessionId);
+      let carregou = false;
+      const ouvinte = (m: Mensagem) => {
+        if (m.sessionId === sessionId && m.method === 'Page.loadEventFired') carregou = true;
+      };
+      ouvintes.add(ouvinte);
+      try {
+        await s('Page.enable');
+        if (ua) await s('Network.setUserAgentOverride', { userAgent: ua, acceptLanguage: 'pt-BR,pt;q=0.9,en;q=0.8' });
+        await s('Page.navigate', { url });
+        const esgotou = () => Date.now() - inicio > maxMs || opts.signal?.aborted;
+        const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
+        while (!carregou && !esgotou()) await dormir(200);
+        // A tela "Just a moment…" do Cloudflare se resolve sozinha em alguns segundos.
+        for (let i = 0; i < 20 && !esgotou(); i++) {
+          const t = await s('Runtime.evaluate', { expression: 'document.title', returnByValue: true }).catch(() => null);
+          if (!/just a moment|um momento|attention required/i.test(String(t?.result?.value ?? ''))) break;
+          await dormir(1000);
+        }
+        if (opts.signal?.aborted) throw new Error('cancelado');
+        const r = await s('Runtime.evaluate', { expression: expressao, awaitPromise: true, returnByValue: true });
+        if (r?.exceptionDetails) throw new Error(String(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? 'falhou'));
+        return r?.result?.value;
+      } finally {
+        ouvintes.delete(ouvinte);
+        await enviar('Target.closeTarget', { targetId }).catch(() => undefined);
+      }
+    },
+    async cookies(urls) {
+      const { targetId } = await enviar('Target.createTarget', { url: 'about:blank' });
+      try {
+        const { sessionId } = await enviar('Target.attachToTarget', { targetId, flatten: true });
+        const r = await enviar('Network.getCookies', { urls }, sessionId);
+        return (r?.cookies ?? []) as Array<{ name: string; value: string }>;
+      } finally {
+        await enviar('Target.closeTarget', { targetId }).catch(() => undefined);
+      }
+    },
+    userAgent: ua,
     fechar() {
       try {
         ws.close();

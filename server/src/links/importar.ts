@@ -10,6 +10,7 @@ import { baixarVideo, listar, temYtDlp, type VideoAchado } from './ytdlp';
 import { cabecalhoDeLogin, candidatosDaPagina, lerPagina, loginMascarado, mandaLogin, type Candidato } from './pagina';
 import { obterNavegador, type Navegador } from './navegador';
 import { createLimiter } from '../media/ffmpeg';
+import { ehAulaUdemy, ehUdemy, enderecoDaAula, lerCursoUdemy } from './udemy';
 
 // Importar por link: a pessoa cola o link de uma página (uma playlist do YouTube,
 // a página de um curso), o app acha os vídeos, ela revisa a lista e confirma.
@@ -138,6 +139,15 @@ async function descobrir(
   const link = estado.link;
   registrar(`link: ${link}`);
   if (!temYtDlp()) throw new Error('sem-ytdlp');
+  // Udemy: o currículo vem da API dela, com as seções (ver udemy.ts).
+  if (ehUdemy(link)) {
+    const c = await lerCursoUdemy(dataDir, link, signal, registrar);
+    if (signal.aborted) return registrar('parado pela pessoa');
+    estado.titulo = c.titulo;
+    estado.itens = c.itens;
+    estado.fase = 'pronto';
+    return;
+  }
   // Curso assinado: o token que a pessoa colou. Vai só para o site do link e para
   // os players embutidos na página dele, nunca para um YouTube linkado no rodapé.
   const login = cabecalhoDeLogin(token);
@@ -460,7 +470,7 @@ export function criarCursoDeLinks(
     categoriaId: string | null;
     token: string | null;
     comLogin: Set<string>;
-    itens: Array<{ url: string; titulo: string; pagina?: string | null }>;
+    itens: Array<{ url: string; titulo: string; pagina?: string | null; modulo?: string | null }>;
   },
 ): string {
   const raiz = pastaDosLinks(config);
@@ -468,11 +478,23 @@ export function criarCursoDeLinks(
   let pasta = path.join(raiz, base);
   for (let n = 2; fs.existsSync(pasta); n++) pasta = path.join(raiz, `${base} (${n})`);
   fs.mkdirSync(pasta, { recursive: true });
+  // As seções (Udemy) viram sub-playlists, na ordem do curso: "01 - Introdução".
+  const modulos: string[] = [];
+  const pastaDaSecao = new Map<string, string>();
+  for (const i of pedido.itens) {
+    const nome = i.modulo?.trim();
+    if (!nome || pastaDaSecao.has(nome)) continue;
+    const sub = `${String(modulos.length + 1).padStart(2, '0')} - ${sanear(nome, 100)}`;
+    pastaDaSecao.set(nome, sub);
+    modulos.push(sub);
+  }
   gravarManifesto(pasta, {
     link: pedido.link,
     referer: pedido.link,
     token: pedido.token,
+    ...(modulos.length ? { modulos } : {}),
     itens: pedido.itens.map((i) => ({
+      ...(i.modulo?.trim() ? { modulo: pastaDaSecao.get(i.modulo.trim()) } : {}),
       url: i.url,
       titulo: i.titulo.trim() || i.url,
       arquivo: null,
@@ -564,22 +586,42 @@ async function importarCurso(db: Db, config: AppConfig, courseId: string): Promi
     estado.atual = { titulo: item.titulo, pct: null };
     const ac = new AbortController();
     atualAc = { courseId, ac };
-    const baixar = (url: string, referer: string | undefined) =>
+    const baixar = (url: string, referer: string | undefined, cabecalhos = item.cabecalhos) =>
       baixarVideo(url, path.join(pasta, TEMP), nome, {
         referer,
         login: item.login ? login : null,
-        cabecalhos: item.cabecalhos,
+        cabecalhos,
         signal: ac.signal,
         aoProgresso: (pct) => {
           if (estado.atual) estado.atual.pct = pct;
         },
       });
     const mudou: Partial<ItemManifesto> = {};
+    // Udemy: o endereço assinado é pedido agora, e cada fonte (HLS, os MP4) é tentada.
+    const baixarDaUdemy = async (): Promise<string> => {
+      const e = await enderecoDaAula(config.dataDir, item.url, ac.signal);
+      if (!e) throw new Error('aula da Udemy sem endereço');
+      if (e.drm) throw new Error('a aula tem DRM: só toca no site ou no app da Udemy');
+      if (!e.urls.length) throw new Error('a Udemy não deu o vídeo desta aula');
+      let erro: unknown = null;
+      for (const u of e.urls) {
+        try {
+          registrar(`udemy: ${item.titulo} ← ${u.replace(/\?.*/, '?…')}`);
+          return await baixar(u, `${new URL(item.url).origin}/`, e.cabecalhos);
+        } catch (err) {
+          if (ac.signal.aborted) throw err;
+          erro = err;
+          registrar(`udemy: essa fonte falhou: ${err instanceof Error ? err.message : err}`);
+        }
+      }
+      throw erro;
+    };
     try {
       let baixado: string;
       try {
-        baixado = await baixar(item.url, item.pagina ?? m.referer ?? undefined);
+        baixado = ehAulaUdemy(item.url) ? await baixarDaUdemy() : await baixar(item.url, item.pagina ?? m.referer ?? undefined);
       } catch (e) {
+        if (ehAulaUdemy(item.url)) throw e;
         // O endereço do vídeo pode ter vencido: reabre a aula e pede um novo. Só se a
         // página for só desta aula: num site em JavaScript (a lista inteira num
         // endereço), reabrir daria o vídeo de outra aula com o título desta.

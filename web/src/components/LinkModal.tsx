@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, type DescobertaLinks } from '../api/client';
@@ -17,6 +17,18 @@ const ERROS: Record<string, string> = {
   'nao-abriu': 'Não foi possível abrir essa página.',
   'precisa-entrar': 'O site mandou para a página de login. Marque "A página pede login", use "Entrar no site", entre na sua conta e procure de novo.',
   'sem-acesso': 'A página recusou o acesso (401/403): o token faltou, venceu ou não é desse site.',
+  'udemy-link': 'Cole o link do curso na Udemy (udemy.com/course/…).',
+  'udemy-curso': 'A Udemy não achou esse curso. Confira o link.',
+  'drm': 'Todas as aulas desse curso têm DRM: a Udemy só deixa assistir no site ou no app dela.',
+  'sem-navegador': 'Para a Udemy, o app precisa do Google Chrome (ou Edge, Brave) instalado.',
+};
+
+const ehUdemy = (url: string) => {
+  try {
+    return /(^|\.)udemy\.com$/i.test(new URL(url.trim()).hostname);
+  } catch {
+    return false;
+  }
 };
 
 const mensagemSemYtDlp = navigator.userAgent.includes('Windows')
@@ -28,6 +40,7 @@ interface Linha {
   pagina?: string;
   titulo: string;
   duracaoSec: number | null;
+  modulo?: string | null;
   marcado: boolean;
 }
 
@@ -182,7 +195,7 @@ export default function LinkModal({ onClose, categoriaId }: { onClose: () => voi
         categoriaId,
         token: comLogin ? token.trim() || undefined : undefined,
         descoberta: descobertaRef.current ?? undefined,
-        itens: marcados.map((l) => ({ url: l.url, titulo: l.titulo, pagina: l.pagina })),
+        itens: marcados.map((l) => ({ url: l.url, titulo: l.titulo, pagina: l.pagina, modulo: l.modulo })),
       });
       qc.invalidateQueries({ queryKey: ['courses'] });
       navigate(`/course/${id}`);
@@ -245,7 +258,9 @@ export default function LinkModal({ onClose, categoriaId }: { onClose: () => voi
           )}
         </form>
         <p id="link-ajuda" className="mt-2 text-xs text-neutral-500">
-          O app abre a página e cada link dela e fica com os que têm vídeo. Os vídeos são baixados para tocarem aqui.
+          {ehUdemy(link)
+            ? 'Udemy: as aulas e as seções vêm da sua conta. Na primeira vez, marque "A página pede login" e use Entrar no site. Aulas com DRM ficam de fora.'
+            : 'O app abre a página e cada link dela e fica com os que têm vídeo. Os vídeos são baixados para tocarem aqui.'}
         </p>
 
         <label className="mt-3 inline-flex items-center gap-2 text-sm text-neutral-300">
@@ -358,20 +373,25 @@ export default function LinkModal({ onClose, categoriaId }: { onClose: () => voi
             </div>
             <ol className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
               {linhas.map((l, i) => (
-                <li key={l.url} className={`flex items-center gap-2 rounded-lg px-2 py-1 ${l.marcado ? '' : 'opacity-50'}`}>
-                  <input type="checkbox" checked={l.marcado} onChange={() => mudar(i, { marcado: !l.marcado })} aria-label={`Importar ${l.titulo}`} />
-                  <span className="w-7 shrink-0 text-right text-xs tabular-nums text-neutral-500">{i + 1}</span>
-                  <input
-                    value={l.titulo}
-                    onChange={(e) => mudar(i, { titulo: e.target.value })}
-                    aria-label={`Título do vídeo ${i + 1}`}
-                    className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1.5 py-1 text-sm text-neutral-100 hover:border-neutral-700 focus:border-neutral-600 focus:outline-none"
-                  />
-                  <span className="hidden shrink-0 text-xs text-neutral-500 sm:inline" title={l.url}>
-                    {hostDe(l.url)}
-                  </span>
-                  <span className="w-14 shrink-0 text-right text-xs tabular-nums text-neutral-500">{l.duracaoSec ? formatDuration(l.duracaoSec) : ''}</span>
-                </li>
+                <Fragment key={l.url}>
+                  {l.modulo && l.modulo !== linhas[i - 1]?.modulo && (
+                    <li className="px-2 pb-1 pt-3 text-xs font-medium uppercase tracking-wide text-neutral-400">{l.modulo}</li>
+                  )}
+                  <li className={`flex items-center gap-2 rounded-lg px-2 py-1 ${l.marcado ? '' : 'opacity-50'}`}>
+                    <input type="checkbox" checked={l.marcado} onChange={() => mudar(i, { marcado: !l.marcado })} aria-label={`Importar ${l.titulo}`} />
+                    <span className="w-7 shrink-0 text-right text-xs tabular-nums text-neutral-500">{i + 1}</span>
+                    <input
+                      value={l.titulo}
+                      onChange={(e) => mudar(i, { titulo: e.target.value })}
+                      aria-label={`Título do vídeo ${i + 1}`}
+                      className="min-w-0 flex-1 rounded border border-transparent bg-transparent px-1.5 py-1 text-sm text-neutral-100 hover:border-neutral-700 focus:border-neutral-600 focus:outline-none"
+                    />
+                    <span className="hidden shrink-0 text-xs text-neutral-500 sm:inline" title={l.url}>
+                      {hostDe(l.url)}
+                    </span>
+                    <span className="w-14 shrink-0 text-right text-xs tabular-nums text-neutral-500">{l.duracaoSec ? formatDuration(l.duracaoSec) : ''}</span>
+                  </li>
+                </Fragment>
               ))}
             </ol>
           </>

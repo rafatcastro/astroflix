@@ -55,12 +55,13 @@ export async function linksRoutes(app: FastifyInstance, opts: { db: Db; config: 
   app.post('/api/links/importar', async (req, reply) => {
     const b = req.body as { titulo?: unknown; link?: unknown; categoriaId?: unknown; itens?: unknown; token?: unknown; descoberta?: unknown } | undefined;
     const itens = Array.isArray(b?.itens)
-      ? (b.itens as Array<{ url?: unknown; titulo?: unknown; pagina?: unknown }>)
+      ? (b.itens as Array<{ url?: unknown; titulo?: unknown; pagina?: unknown; modulo?: unknown }>)
           .filter((i) => typeof i?.url === 'string' && /^https?:\/\//i.test(i.url))
           .map((i) => ({
             url: i.url as string,
             titulo: typeof i.titulo === 'string' ? i.titulo : (i.url as string),
             pagina: typeof i.pagina === 'string' && /^https?:\/\//i.test(i.pagina) ? i.pagina : null,
+            modulo: typeof i.modulo === 'string' && i.modulo.trim() ? i.modulo.trim().slice(0, 200) : null,
           }))
       : [];
     if (!itens.length || typeof b?.link !== 'string') return reply.code(400).send({ error: 'sem-videos' });
