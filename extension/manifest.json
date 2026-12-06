@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Astroflix",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Manda o vídeo da aula aberta para uma playlist do Astroflix, que baixa e guarda o progresso.",
   "permissions": [
     "webRequest",
@@ -21,6 +21,14 @@
     "service_worker": "src/background.js",
     "type": "module"
   },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["src/hover.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
   "action": {
     "default_popup": "src/popup/index.html",
     "default_title": "Adicionar ao Astroflix",

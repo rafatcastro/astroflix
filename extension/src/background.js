@@ -5,12 +5,14 @@
 
 import { baixarConferido, baixarDireto, conferir, nomeLimpo, PASTA, vigiarDownloads } from './popup/baixar';
 
-const MIDIA = /\.(m3u8|mpd|mp4|m4v|webm)(\?|$)/i;
+// Com a barra no fim também ("…_preview.mp4/?verify=…": há site que serve assim).
+const MIDIA = /\.(m3u8|mpd|mp4|m4v|webm|mov)\/?(\?|#|$)/i;
 // Pedaços de um vídeo (segmentos do HLS, faixas do DASH): não são o vídeo.
 const PEDACO = /\.(ts|m4s|aac|vtt)(\?|$)|[/_-](seg|segment|chunk|frag)[-_]?\d+/i;
 // Só estes cabeçalhos interessam para baixar de novo; o resto é do navegador.
 const UTEIS = new Set(['authorization', 'cookie', 'referer', 'origin', 'user-agent']);
-const MAX_POR_ABA = 40;
+// Página com muitos vídeos (uma grade de prévias) pede dezenas: o "baixar tudo" precisa de todos.
+const MAX_POR_ABA = 400;
 
 const chave = (tabId) => `aba:${tabId}`;
 
@@ -31,7 +33,8 @@ chrome.webRequest.onSendHeaders.addListener(
     if (d.tabId < 0 || !/^https?:/.test(d.url)) return;
     // A aba do "Baixar direto" pedindo o .m3u8 não é aula nova (senão baixaria em laço).
     if (d.initiator?.startsWith('chrome-extension://')) return;
-    if (!MIDIA.test(d.url) || PEDACO.test(d.url)) return;
+    // 'media' é o src de um <video>/<audio> pedido direto, mesmo sem extensão no endereço.
+    if ((!MIDIA.test(d.url) && d.type !== 'media') || PEDACO.test(d.url)) return;
     // O próprio Astroflix tocando uma aula não é vídeo novo.
     if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(d.url)) return;
     const cabecalhos = (d.requestHeaders ?? [])
@@ -417,6 +420,12 @@ chrome.runtime.onMessage.addListener((m, _remetente, responder) => {
   } else if (m?.tipo === 'importar-pagina') {
     void importarPagina(m).catch((e) => estado({ ativo: false, terminou: `erro: ${e.message}` }));
     responder({ ok: true });
+  } else if (m?.tipo === 'baixar-um' && _remetente.tab?.id != null) {
+    // O botão que aparece sobre o vídeo/imagem (hover.js): responde quando terminar.
+    baixarUm(_remetente.tab.id, m)
+      .then(responder)
+      .catch((e) => responder({ ok: false, erro: e.message }));
+    return true;
   } else if (m?.tipo === 'baixar-tudo') {
     void baixarTudo(m.tabId).catch((e) => estadoTudo(m.tabId, { ativo: false, erro: e.message }));
     responder({ ok: true });
@@ -608,7 +617,7 @@ const JA_TUDO = JA_BAIXADOS;
 const caminhoDe = (url) => {
   try {
     const u = new URL(url);
-    return u.host + u.pathname; // sem a assinatura, que muda a cada pedido
+    return u.host + u.pathname.replace(/\/+$/, ''); // sem a assinatura (muda a cada pedido) e sem a barra do fim
   } catch {
     return url;
   }
@@ -708,7 +717,7 @@ function coletarMidias() {
 function nomeDaMidia(item) {
   if (item.nome) return item.nome;
   try {
-    const base = decodeURIComponent(new URL(item.url).pathname.split('/').pop() || '');
+    const base = decodeURIComponent(new URL(item.url).pathname.split('/').filter(Boolean).pop() || '');
     return base.replace(/\.[a-z0-9]{2,5}$/i, '');
   } catch {
     return '';
@@ -743,12 +752,17 @@ async function baixarTudo(tabId) {
   const k = `aba:${tabId}`;
   const vistos = ((await chrome.storage.session.get(k))[k] ?? []).filter((v) => v.pagina === aba.url);
   const mestras = await listasMestras(vistos);
-  const mp4Vistos = vistos.filter((v) => /\.(mp4|m4v|webm)(\?|$)/i.test(v.url));
+  const mp4Vistos = vistos.filter((v) => !/\.(m3u8|mpd)\/?(\?|$)/i.test(v.url));
 
   // Um endereço só uma vez; o vídeo da rede leva os cabeçalhos (Authorization) junto.
+  // O mesmo arquivo pedido com e sem a assinatura ("x.mp4/" e "x.mp4?verify=…") é um
+  // só: vale o pedido mais recente, cuja assinatura ainda está valendo.
   const porUrl = new Map();
-  for (const it of daPagina) if (!porUrl.has(it.url)) porUrl.set(it.url, { ...it, auth: null });
-  for (const v of mp4Vistos) porUrl.set(v.url, { url: v.url, grupo: 'video', nome: porUrl.get(v.url)?.nome ?? '', auth: v.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null });
+  for (const it of daPagina) if (!porUrl.has(caminhoDe(it.url))) porUrl.set(caminhoDe(it.url), { ...it, auth: null });
+  for (const v of [...mp4Vistos].sort((a, b) => a.quando - b.quando)) {
+    const c = caminhoDe(v.url);
+    porUrl.set(c, { url: v.url, grupo: 'video', nome: porUrl.get(c)?.nome ?? '', auth: v.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null });
+  }
   const arquivos = [...porUrl.values()].slice(0, MAX_TUDO);
 
   const feitos = new Set((await chrome.storage.session.get(JA_TUDO))[JA_TUDO] ?? []);
@@ -797,4 +811,56 @@ async function baixarTudo(tabId) {
   await estadoTudo(tabId, { ativo: false, feitos: feitosAgora, recusados, fim: Date.now() });
   chrome.action.setBadgeText({ tabId, text: feitosAgora ? String(feitosAgora) : '' });
   chrome.action.setBadgeBackgroundColor({ tabId, color: '#16a34a' });
+}
+
+// ---------- Salvar um só (o botão sobre o vídeo ou a imagem) ----------
+
+async function pastaDaAba(aba) {
+  let host = 'Página';
+  try {
+    host = new URL(aba.url).hostname;
+  } catch {}
+  return `${PASTA}/${nomeLimpo(aba.title || host, 80) || 'Página'}`;
+}
+
+/**
+ * Salva a mídia em que a pessoa clicou. Um <video> com src blob: é tocado pelo
+ * player em pedaços (HLS/DASH): aí o vídeo é o .m3u8 que a aba pediu, na maior
+ * qualidade. O resto é conferido pelos bytes antes, como no baixar tudo.
+ */
+async function baixarUm(tabId, m) {
+  const aba = await chrome.tabs.get(tabId);
+  const pasta = await pastaDaAba(aba);
+  const k = `aba:${tabId}`;
+  const vistos = ((await chrome.storage.session.get(k))[k] ?? []).filter((v) => v.pagina === aba.url);
+  const authDe = (v) => v?.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null;
+  let url = m.url;
+  let auth = null;
+  if (m.grupo === 'video' && (!url || !/^https?:/.test(url))) {
+    const [hls] = (await listasMestras(vistos)).slice(-1);
+    if (hls) {
+      await baixarDireto(hls, m.nome || (await tituloDaAba(tabId)) || 'Vídeo', pasta);
+      return { ok: true, hls: true };
+    }
+    const direto = vistos.filter((v) => !/\.(m3u8|mpd)\/?(\?|$)/i.test(v.url)).pop();
+    if (!direto) return { ok: false, erro: 'O player ainda não pediu o vídeo: dê play e tente de novo.' };
+    url = direto.url;
+    auth = authDe(direto);
+  } else {
+    // O mesmo arquivo visto na rede traz a assinatura e o Authorization mais novos.
+    const c = caminhoDe(url);
+    const visto = vistos.filter((v) => caminhoDe(v.url) === c).pop();
+    if (visto) {
+      url = visto.url;
+      auth = authDe(visto);
+    }
+  }
+  if (!/^https?:/.test(url)) return { ok: false, erro: 'Esta mídia não tem endereço para baixar.' };
+  const tipo = await conferir(url, auth);
+  if (!tipo) return { ok: false, erro: 'Não salvei por segurança: o endereço não devolveu uma mídia.' };
+  const ok = await baixarConferido(url, nomeDaMidia({ url, nome: m.nome }) || tipo.grupo, tipo.ext, pasta, auth);
+  if (!ok) return { ok: false, erro: 'O Chrome não aceitou o download.' };
+  const feitos = (await chrome.storage.session.get(JA_BAIXADOS))[JA_BAIXADOS] ?? [];
+  await chrome.storage.session.set({ [JA_BAIXADOS]: [...feitos, url, caminhoDe(url)].slice(-3000) });
+  return { ok: true };
 }
