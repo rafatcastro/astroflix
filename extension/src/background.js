@@ -739,11 +739,13 @@ async function listasMestras(vistos) {
   return mestras.length ? mestras : hls.slice(-1);
 }
 
-async function baixarTudo(tabId) {
-  const aba = await chrome.tabs.get(tabId);
+async function baixarTudo(idPedido) {
+  // O progresso fica na chave da aba que o popup conhece, mesmo que a aba de verdade seja outra.
+  const aba = await abaValida(idPedido);
+  const tabId = aba.id;
   const pagina = nomeLimpo(aba.title || new URL(aba.url).hostname, 80) || 'Página';
   const pasta = `${PASTA}/${pagina}`;
-  await chrome.storage.session.set({ [`tudo:${tabId}`]: { ativo: true, pasta, total: 0, feitos: 0, recusados: 0, repetidos: 0, pagina: aba.url } });
+  await chrome.storage.session.set({ [`tudo:${idPedido}`]: { ativo: true, pasta, total: 0, feitos: 0, recusados: 0, repetidos: 0, pagina: aba.url } });
 
   const quadros = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: coletarMidias }).catch(() => []);
   const daPagina = quadros.flatMap((q) => q.result ?? []);
@@ -777,7 +779,7 @@ async function baixarTudo(tabId) {
     feitos.add(url).add(caminhoDe(url));
     await chrome.storage.session.set({ [JA_TUDO]: [...feitos].slice(-3000) });
   };
-  await estadoTudo(tabId, { total, repetidos });
+  await estadoTudo(idPedido, { total, repetidos });
 
   // Os vídeos HLS: cada um numa aba da extensão, que escolhe a maior qualidade.
   let ordem = 0;
@@ -791,7 +793,7 @@ async function baixarTudo(tabId) {
     } catch {
       recusados++;
     }
-    await estadoTudo(tabId, { feitos: feitosAgora, recusados });
+    await estadoTudo(idPedido, { feitos: feitosAgora, recusados });
   }
 
   // O resto: conferido pelos bytes, 4 por vez, na ordem da página.
@@ -804,11 +806,11 @@ async function baixarTudo(tabId) {
         feitosAgora++;
         await lembrar(a.url);
       } else recusados++;
-      await estadoTudo(tabId, { feitos: feitosAgora, recusados });
+      await estadoTudo(idPedido, { feitos: feitosAgora, recusados });
     }
   };
   await Promise.all(Array.from({ length: SIMULTANEOS_TUDO }, trabalhador));
-  await estadoTudo(tabId, { ativo: false, feitos: feitosAgora, recusados, fim: Date.now() });
+  await estadoTudo(idPedido, { ativo: false, feitos: feitosAgora, recusados, fim: Date.now() });
   chrome.action.setBadgeText({ tabId, text: feitosAgora ? String(feitosAgora) : '' });
   chrome.action.setBadgeBackgroundColor({ tabId, color: '#16a34a' });
 }
@@ -829,7 +831,7 @@ async function pastaDaAba(aba) {
  * qualidade. O resto é conferido pelos bytes antes, como no baixar tudo.
  */
 async function baixarUm(tabId, m) {
-  const aba = await chrome.tabs.get(tabId);
+  const aba = await abaValida(tabId);
   const pasta = await pastaDaAba(aba);
   const k = `aba:${tabId}`;
   const vistos = ((await chrome.storage.session.get(k))[k] ?? []).filter((v) => v.pagina === aba.url);
@@ -864,3 +866,25 @@ async function baixarUm(tabId, m) {
   await chrome.storage.session.set({ [JA_BAIXADOS]: [...feitos, url, caminhoDe(url)].slice(-3000) });
   return { ok: true };
 }
+
+/**
+ * A aba pelo id ou, se ela não existe mais (o popup aberto com o DevTools em foco
+ * pega a aba da janela do DevTools; o Chrome troca o id da aba ao ativar uma página
+ * pré-carregada), a aba ativa da última janela normal.
+ */
+async function abaValida(tabId) {
+  const aba = await chrome.tabs.get(tabId).catch(() => null);
+  if (aba?.url) return aba;
+  const janela = await chrome.windows.getLastFocused({ populate: true, windowTypes: ['normal'] }).catch(() => null);
+  const ativa = janela?.tabs?.find((t) => t.active);
+  if (!ativa) throw new Error('não achei a aba da página; clique nela e abra a extensão de novo');
+  return ativa;
+}
+
+// Página pré-carregada ativada: o Chrome troca o id da aba. Os vídeos vistos vão junto.
+chrome.tabs.onReplaced.addListener(async (novo, antigo) => {
+  const k = `aba:${antigo}`;
+  const lista = (await chrome.storage.session.get(k))[k];
+  if (lista) await chrome.storage.session.set({ [`aba:${novo}`]: lista });
+  await chrome.storage.session.remove(k);
+});

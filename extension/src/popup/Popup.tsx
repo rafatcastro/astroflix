@@ -47,7 +47,10 @@ export function Popup() {
       const c = await lerConfig();
       if (!vivo) return;
       if (tentativa === 0) {
-        const [a] = await chrome.tabs.query({ active: true, currentWindow: true });
+        // A aba da página, não a da janela do DevTools (que pode estar em foco ao
+        // abrir o popup e cuja "aba" a extensão não alcança).
+        const janela = await chrome.windows.getLastFocused({ populate: true, windowTypes: ['normal'] }).catch(() => null);
+        const a = janela?.tabs?.find((t) => t.active) ?? (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
         setAba(a ?? null);
       }
       setCfg(c);
