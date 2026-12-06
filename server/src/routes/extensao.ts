@@ -10,6 +10,7 @@ import { adicionarAPlaylist, criarCursoDeLinks, pedidosUdemy, criarPlaylist, des
 import { acharNavegador } from '../links/navegador';
 import { ehAulaUdemy, ehUdemy, extensaoPerguntou, guardarDaExtensao, montarCurso, type CurriculoBruto } from '../links/udemy';
 import { abrirNoSistema } from './armazenamento';
+import { instalarHostNativo } from '../host-nativo';
 
 // A extensão do navegador (extensao/ no repositório): a pessoa abre a aula no
 // Chrome, já logada no site, e manda o vídeo para uma playlist (um curso de link,
@@ -91,6 +92,8 @@ function atualizarExtensaoInstalada(db: Db, config: AppConfig): void {
 export async function extensaoRoutes(app: FastifyInstance, opts: { db: Db; config: AppConfig }): Promise<void> {
   const { db, config } = opts;
   atualizarExtensaoInstalada(db, config);
+  // O host que deixa a extensão baixar com o yt-dlp mesmo com o app fechado (host-nativo.ts).
+  instalarHostNativo(config.dataDir, pastaDaExtensao(config));
 
   // ----- Para a interface do app (mesma origem) -----
 

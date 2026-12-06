@@ -314,3 +314,118 @@ export async function baixarConferido(url: string, nome: string, ext: string, pa
     .then(async (id) => (await registrarDownload(id), true))
     .catch(() => false);
 }
+
+// ---------- yt-dlp pelo host do app (native messaging) ----------
+
+// O vídeo vai pelo yt-dlp do computador, aberto pelo navegador através do host que
+// o app registra (server/src/host-nativo.ts), mesmo com o Astroflix fechado: há
+// site que só entrega o vídeo com o Referer e os cookies da página, e o yt-dlp
+// ainda junta o melhor vídeo com o melhor áudio. Sem o host (app antigo, Windows
+// sem o registro) ou sem o yt-dlp, fica o download do próprio navegador.
+
+const HOST = 'com.astroflix.baixar';
+let hostVisto: { ok: boolean; quando: number } | null = null;
+
+/** O host responde e tem o yt-dlp? (a resposta vale por 1 minuto) */
+export async function temYtDlpNoHost(): Promise<boolean> {
+  if (hostVisto && Date.now() - hostVisto.quando < 60_000) return hostVisto.ok;
+  const ok = await new Promise<boolean>((fim) => {
+    let porta: chrome.runtime.Port;
+    try {
+      porta = chrome.runtime.connectNative(HOST);
+    } catch {
+      return fim(false);
+    }
+    const t = setTimeout(() => {
+      porta.disconnect();
+      fim(false);
+    }, 20_000);
+    porta.onMessage.addListener((m: { tipo?: string; ytdlp?: string | null }) => {
+      if (m?.tipo !== 'pong') return;
+      clearTimeout(t);
+      porta.disconnect();
+      fim(!!m.ytdlp);
+    });
+    porta.onDisconnect.addListener(() => {
+      clearTimeout(t);
+      fim(false);
+    });
+    porta.postMessage({ tipo: 'ping' });
+  });
+  hostVisto = { ok, quando: Date.now() };
+  return ok;
+}
+
+/** Os cookies do arquivo e, se a página é do mesmo site, os dela; nunca os de outro site. */
+async function cookiesPara(url: string, pagina: string | null): Promise<chrome.cookies.Cookie[]> {
+  const pegar = async (u: string) => (await chrome.cookies.getAll({ url: u }).catch(() => [])) as chrome.cookies.Cookie[];
+  const todos = new Map<string, chrome.cookies.Cookie>();
+  for (const c of await pegar(url)) todos.set(`${c.domain}|${c.path}|${c.name}`, c);
+  try {
+    if (pagina && registravel(new URL(pagina).hostname) === registravel(new URL(url).hostname))
+      for (const c of await pegar(pagina)) todos.set(`${c.domain}|${c.path}|${c.name}`, c);
+  } catch {
+    /* endereço inválido: só os do arquivo */
+  }
+  return [...todos.values()];
+}
+
+export interface ResultadoYtDlp {
+  ok: boolean;
+  arquivo?: string;
+  erro?: string;
+}
+
+/**
+ * Baixa pelo yt-dlp para Downloads/Astroflix[/<pasta>]/<nome>.<ext>, com o Referer,
+ * o User-Agent e os cookies da página. Termina quando o arquivo está pronto.
+ */
+export async function baixarComYtDlp(
+  v: { url: string; pagina: string | null; cabecalhos?: Cabecalho[] },
+  nome: string,
+  pasta = '',
+  aoProgresso?: (pct: number) => void,
+): Promise<ResultadoYtDlp> {
+  const valor = (n: string) => v.cabecalhos?.find((h) => h.nome.toLowerCase() === n)?.valor;
+  const pedido = {
+    tipo: 'baixar',
+    url: v.url,
+    nome,
+    pasta,
+    referer: valor('referer') ?? v.pagina ?? undefined,
+    origin: valor('origin'),
+    userAgent: valor('user-agent') ?? navigator.userAgent,
+    authorization: valor('authorization'),
+    cookies: (await cookiesPara(v.url, v.pagina)).map((c) => ({
+      name: c.name,
+      value: c.value,
+      domain: c.domain,
+      path: c.path,
+      secure: c.secure,
+      httpOnly: c.httpOnly,
+      hostOnly: c.hostOnly,
+      expirationDate: c.expirationDate,
+    })),
+  };
+  return new Promise((fim) => {
+    let porta: chrome.runtime.Port;
+    try {
+      porta = chrome.runtime.connectNative(HOST);
+    } catch (e) {
+      return fim({ ok: false, erro: (e as Error).message });
+    }
+    let acabou = false;
+    porta.onMessage.addListener((m: { tipo?: string; pct?: number; ok?: boolean; arquivo?: string; erro?: string }) => {
+      if (m?.tipo === 'progresso' && typeof m.pct === 'number') aoProgresso?.(m.pct);
+      if (m?.tipo === 'fim') {
+        acabou = true;
+        porta.disconnect();
+        fim({ ok: !!m.ok, arquivo: m.arquivo, erro: m.erro });
+      }
+    });
+    porta.onDisconnect.addListener(() => {
+      if (!acabou) fim({ ok: false, erro: chrome.runtime.lastError?.message ?? 'o host fechou' });
+    });
+    porta.postMessage(pedido);
+  });
+}

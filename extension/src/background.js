@@ -3,7 +3,7 @@
 // navegador o pediu: o Astroflix baixa com eles, como se fosse este navegador,
 // já logado no site.
 
-import { baixarConferido, baixarDireto, conferir, nomeLimpo, PASTA, prepararAcesso, vigiarDownloads } from './popup/baixar';
+import { baixarComYtDlp, baixarConferido, baixarDireto, conferir, nomeLimpo, PASTA, prepararAcesso, temYtDlpNoHost, vigiarDownloads } from './popup/baixar';
 
 // Com a barra no fim também ("…_preview.mp4/?verify=…": há site que serve assim).
 const MIDIA = /\.(m3u8|mpd|mp4|m4v|webm|mov)\/?(\?|#|$)/i;
@@ -745,9 +745,39 @@ async function baixarTudo(idPedido) {
   if (unico) pasta = PASTA;
   await estadoTudo(idPedido, { total, repetidos, pasta });
 
-  // Os vídeos HLS: cada um numa aba da extensão, que escolhe a maior qualidade.
   let ordem = 0;
   const numero = () => (unico ? '' : `${String(++ordem).padStart(3, '0')} - `);
+
+  // Com o host do app e o yt-dlp, os vídeos e áudios vão por ele (Referer, cookies e
+  // User-Agent da página, o melhor vídeo com o melhor áudio), 2 por vez. As imagens
+  // seguem pelo navegador.
+  const comYtDlp = await temYtDlpNoHost();
+  const pastaRel = pasta === PASTA ? '' : pasta.slice(PASTA.length + 1);
+  const pelaFerramenta = [];
+  if (comYtDlp) {
+    const titulo = (await tituloDaAba(tabId)) || 'Vídeo';
+    for (const v of hlsNovos.splice(0)) pelaFerramenta.push({ v, nome: `${numero()}${titulo}`, lembrar: v.url });
+    for (const a of novos.filter((x) => x.grupo !== 'imagem')) {
+      novos.splice(novos.indexOf(a), 1);
+      pelaFerramenta.push({ v: { url: a.url, pagina: aba.url, cabecalhos: a.cabecalhos ?? [] }, nome: `${numero()}${nomeDaMidia(a) || 'Vídeo'}`, lembrar: a.url });
+    }
+  }
+  const ferramenta = async () => {
+    for (let t = pelaFerramenta.shift(); t; t = pelaFerramenta.shift()) {
+      const r = await baixarComYtDlp(t.v, t.nome, pastaRel);
+      if (r.ok) {
+        feitosAgora++;
+        await lembrar(t.lembrar);
+      } else {
+        recusados++;
+        console.warn('[Astroflix] yt-dlp:', r.erro, t.v.url);
+      }
+      await estadoTudo(idPedido, { feitos: feitosAgora, recusados });
+    }
+  };
+  const pelaFerramentaFeito = Promise.all([ferramenta(), ferramenta()]);
+
+  // Sem o yt-dlp: os vídeos HLS, cada um numa aba da extensão, que escolhe a maior qualidade.
   for (const v of hlsNovos) {
     const titulo = `${numero()}${(await tituloDaAba(tabId)) || 'Vídeo'}`;
     try {
@@ -776,6 +806,7 @@ async function baixarTudo(idPedido) {
     }
   };
   await Promise.all(Array.from({ length: SIMULTANEOS_TUDO }, trabalhador));
+  await pelaFerramentaFeito;
   await estadoTudo(idPedido, { ativo: false, feitos: feitosAgora, recusados, fim: Date.now() });
   chrome.action.setBadgeText({ tabId, text: feitosAgora ? String(feitosAgora) : '' });
   chrome.action.setBadgeBackgroundColor({ tabId, color: '#16a34a' });
@@ -797,6 +828,23 @@ async function baixarUm(tabId, m) {
   const authDe = (v) => v?.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null;
   let url = m.url;
   let auth = null;
+
+  // Vídeo, com o host do app e o yt-dlp: ele baixa com o Referer e os cookies da
+  // página. Responde já (o botão mostra que começou); o fim aparece no ícone.
+  if (m.grupo === 'video' && (await temYtDlpNoHost())) {
+    const [hls] = (await listasMestras(vistos)).slice(-1);
+    const direto = /^https?:/.test(url ?? '') ? vistos.filter((v) => caminhoDe(v.url) === caminhoDe(url)).pop() ?? { url, pagina: aba.url, cabecalhos: [] } : null;
+    const alvo = direto ?? hls ?? vistos.filter((v) => !/\.(m3u8|mpd)\/?(\?|$)/i.test(v.url)).pop();
+    if (!alvo) return { ok: false, erro: 'O player ainda não pediu o vídeo: dê play e tente de novo.' };
+    const nome = m.nome || (await tituloDaAba(tabId)) || 'Vídeo';
+    void baixarComYtDlp({ ...alvo, pagina: aba.url }, nome, '').then(async (r) => {
+      chrome.action.setBadgeText({ tabId, text: r.ok ? '✓' : '!' });
+      chrome.action.setBadgeBackgroundColor({ tabId, color: r.ok ? '#16a34a' : '#b45309' });
+      if (!r.ok) console.warn('[Astroflix] yt-dlp:', r.erro, alvo.url);
+    });
+    return { ok: true, hls: true, ytdlp: true };
+  }
+
   if (m.grupo === 'video' && (!url || !/^https?:/.test(url))) {
     const [hls] = (await listasMestras(vistos)).slice(-1);
     if (hls) {

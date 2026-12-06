@@ -18,7 +18,8 @@ const saida = path.join(raiz, 'dist', 'astroflix.cjs');
 fs.rmSync(path.dirname(saida), { recursive: true, force: true });
 
 const resultado = await esbuild.build({
-  entryPoints: [path.join(raiz, 'server', 'src', 'index.ts')],
+  // principal.ts escolhe entre o servidor (index.ts) e o host da extensão (host-nativo.ts).
+  entryPoints: [path.join(raiz, 'server', 'src', 'principal.ts')],
   outfile: saida,
   bundle: true,
   platform: 'node',

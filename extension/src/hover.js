@@ -150,7 +150,11 @@
       r = { ok: false, erro: 'A extensão foi atualizada: recarregue a página.' };
     }
     ocupado = false;
-    if (r?.ok) mostrarEstado('ok', r.hls ? 'Baixando numa aba ao lado (Downloads/Astroflix)' : 'Salvo em Downloads/Astroflix');
+    if (r?.ok)
+      mostrarEstado(
+        'ok',
+        r.ytdlp ? 'Baixando com o yt-dlp para Downloads/Astroflix (o ícone da extensão avisa no fim)' : r.hls ? 'Baixando numa aba ao lado (Downloads/Astroflix)' : 'Salvo em Downloads/Astroflix',
+      );
     else mostrarEstado('erro', r?.erro ?? 'Não deu para salvar.');
     setTimeout(() => {
       if (!ocupado && botao.dataset.estado !== 'indo') mostrarEstado('baixar');
