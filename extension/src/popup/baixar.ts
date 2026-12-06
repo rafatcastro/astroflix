@@ -10,15 +10,19 @@ import type { VideoVisto } from './app';
 
 export const PASTA = 'Astroflix';
 
-/** Nome de arquivo aceito em macOS, Windows e Linux (o Chrome recusa o resto). */
-export function nomeDoArquivo(titulo: string, ext: string): string {
-  const limpo = titulo
+/** Um nome aceito em macOS, Windows e Linux (o Chrome recusa o resto). */
+export function nomeLimpo(texto: string, max = 120): string {
+  return texto
     .replace(/[\\/:*?"<>|~\u0000-\u001f]/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[.\s]+|[.\s]+$/g, '')
-    .slice(0, 120)
+    .slice(0, max)
     .trim();
-  return `${PASTA}/${limpo || 'Aula'}.${ext}`;
+}
+
+/** O caminho dentro da pasta de downloads do Chrome. `pasta`: já relativa a ela (padrão Astroflix). */
+export function nomeDoArquivo(titulo: string, ext: string, pasta = PASTA): string {
+  return `${pasta}/${nomeLimpo(titulo) || 'Aula'}.${ext}`;
 }
 
 export const ehHls = (url: string) => /\.m3u8(\?|$)/i.test(url);
@@ -50,12 +54,63 @@ export function tipoDaMidia(b: Uint8Array, fmp4 = false): 'mp4' | 'ts' | 'webm' 
   return null;
 }
 
+export type Grupo = 'video' | 'audio' | 'imagem';
+
+/**
+ * Qualquer arquivo de mídia, pelos primeiros bytes: a extensão sai daqui, nunca
+ * do endereço nem do servidor. Fica de fora o que não é mídia (página, script,
+ * executável, zip) e o SVG, que é texto e pode levar script.
+ */
+export function tipoDoArquivo(b: Uint8Array): { ext: string; grupo: Grupo } | null {
+  if (b.length < 12) return null;
+  const txt = (i: number, n: number) => String.fromCharCode(...b.slice(i, i + n));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { ext: 'jpg', grupo: 'imagem' };
+  if (b[0] === 0x89 && txt(1, 3) === 'PNG' && b[4] === 0x0d && b[5] === 0x0a) return { ext: 'png', grupo: 'imagem' };
+  if (txt(0, 4) === 'GIF8') return { ext: 'gif', grupo: 'imagem' };
+  if (txt(0, 4) === 'RIFF') {
+    const f = txt(8, 4);
+    if (f === 'WEBP') return { ext: 'webp', grupo: 'imagem' };
+    if (f === 'WAVE') return { ext: 'wav', grupo: 'audio' };
+    if (f === 'AVI ') return { ext: 'avi', grupo: 'video' };
+    return null;
+  }
+  if (txt(4, 4) === 'ftyp') {
+    const marca = txt(8, 4);
+    if (marca === 'avif' || marca === 'avis') return { ext: 'avif', grupo: 'imagem' };
+    if (['heic', 'heix', 'hevc', 'mif1', 'msf1'].includes(marca)) return { ext: 'heic', grupo: 'imagem' };
+    if (marca === 'M4A ' || marca === 'M4B ') return { ext: 'm4a', grupo: 'audio' };
+    if (marca === 'qt  ') return { ext: 'mov', grupo: 'video' };
+    return { ext: 'mp4', grupo: 'video' };
+  }
+  if (CAIXAS_MP4.has(txt(4, 4))) return { ext: 'mp4', grupo: 'video' };
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return { ext: 'webm', grupo: 'video' };
+  if (txt(0, 4) === 'OggS') return { ext: 'ogg', grupo: 'audio' };
+  if (txt(0, 4) === 'fLaC') return { ext: 'flac', grupo: 'audio' };
+  if (txt(0, 3) === 'ID3') return { ext: 'mp3', grupo: 'audio' };
+  if (b[0] === 0xff && (b[1] & 0xe0) === 0xe0) return (b[1] & 0x06) === 0 ? { ext: 'aac', grupo: 'audio' } : { ext: 'mp3', grupo: 'audio' };
+  if (b[0] === 0x47 && (b.length < 189 || b[188] === 0x47)) return { ext: 'ts', grupo: 'video' };
+  return null;
+}
+
+// O Content-Type que denuncia que não é mídia, mesmo que os bytes enganem.
+const TIPO_PROIBIDO = /html|javascript|ecmascript|json|xml|svg|x-ms|x-apple|x-sh|x-elf|zip|rar|7z|executable|x-dosexec|java-archive|pdf/i;
+
+/**
+ * Confere o endereço antes de baixar: lê o começo e diz o que é. null = não é
+ * mídia (ou não respondeu), e nada é baixado.
+ */
+export async function conferir(url: string, auth: string | null = null): Promise<{ ext: string; grupo: Grupo } | null> {
+  const c = await comecoDoArquivo(url, auth);
+  if (!c || TIPO_PROIBIDO.test(c.tipo)) return null;
+  return tipoDoArquivo(c.bytes);
+}
+
 /** Os primeiros bytes do endereço, sem baixar o resto (o servidor pode ignorar o Range). */
-async function comecoDoArquivo(v: VideoVisto): Promise<{ bytes: Uint8Array; tipo: string } | null> {
+async function comecoDoArquivo(url: string, auth: string | null): Promise<{ bytes: Uint8Array; tipo: string } | null> {
   try {
-    const auth = autorizacao(v);
-    const res = await fetch(v.url, {
+    const res = await fetch(url, {
       headers: { Range: 'bytes=0-1023', ...(auth ? { Authorization: auth } : {}) },
+      cache: 'no-store',
       credentials: 'include',
       signal: AbortSignal.timeout(15_000),
     });
@@ -85,17 +140,17 @@ async function comecoDoArquivo(v: VideoVisto): Promise<{ bytes: Uint8Array; tipo
  * uma aba da extensão (o popup fecha ao perder o foco), que no fim entrega o
  * arquivo ao mesmo gerenciador.
  */
-export async function baixarDireto(v: VideoVisto, titulo: string): Promise<string> {
+export async function baixarDireto(v: VideoVisto, titulo: string, pasta = PASTA): Promise<string> {
   if (ehDash(v.url)) throw new Error('Este vídeo é DASH (.mpd), com áudio e vídeo separados: só o Astroflix consegue juntar. Abra o app para mandar a aula.');
   if (ehHls(v.url)) {
     const id = crypto.randomUUID();
-    await chrome.storage.session.set({ [`baixar:${id}`]: { url: v.url, titulo, cabecalhos: v.cabecalhos, pagina: v.pagina } });
+    await chrome.storage.session.set({ [`baixar:${id}`]: { url: v.url, titulo, cabecalhos: v.cabecalhos, pagina: v.pagina, pasta } });
     await chrome.tabs.create({ url: chrome.runtime.getURL(`src/baixar/index.html?id=${id}`), active: false });
     return `Baixando na maior qualidade numa aba do Astroflix ao lado. Vai para Downloads/${PASTA}.`;
   }
   // A extensão sai do que o arquivo é, não do endereço: um .mp4 que na verdade é
   // outra coisa não chega ao disco.
-  const comeco = await comecoDoArquivo(v);
+  const comeco = await comecoDoArquivo(v.url, autorizacao(v));
   let ext = (/\.(mp4|m4v|webm)(\?|$)/i.exec(v.url)?.[1] ?? 'mp4').toLowerCase();
   if (comeco) {
     const tipo = tipoDaMidia(comeco.bytes);
@@ -113,11 +168,11 @@ export async function baixarDireto(v: VideoVisto, titulo: string): Promise<strin
       ...(auth ? { headers: [{ name: 'Authorization', value: auth }] } : {}),
     });
   // Um nome que o sistema recusa ainda assim baixa, com o nome genérico.
-  await pedir(nomeDoArquivo(titulo, ext)).catch(() => pedir(nomeDoArquivo('Aula', ext)));
+  await pedir(nomeDoArquivo(titulo, ext, pasta)).catch(() => pedir(nomeDoArquivo('Aula', ext, pasta)));
   return `Baixando para Downloads/${PASTA}. Acompanhe nos downloads do Chrome.`;
 }
 
-const MIME_OK = /^(video|audio)\/|^application\/(octet-stream|mp4|vnd\.apple\.mpegurl|x-mpegurl)$|^binary\//i;
+const MIME_OK = /^(video|audio)\/|^image\/(jpeg|png|gif|webp|avif|heic|heif)$|^application\/(octet-stream|mp4|vnd\.apple\.mpegurl|x-mpegurl)$|^binary\//i;
 const DANGER_OK = new Set(['safe', 'accepted']);
 
 /**
@@ -138,4 +193,23 @@ export function vigiarDownloads() {
     await chrome.downloads.erase({ id: item.id }).catch(() => {});
     console.warn('[Astroflix] download recusado:', perigoso ? `Chrome acusou ${item.danger}` : `tipo ${item.mime}`, item.url);
   });
+}
+
+/**
+ * Baixa um arquivo já conferido. A extensão é a do conteúdo; o nome, o da página.
+ * Devolve false se o Chrome recusou.
+ */
+export async function baixarConferido(url: string, nome: string, ext: string, pasta: string, auth: string | null = null): Promise<boolean> {
+  const pedir = (filename: string) =>
+    chrome.downloads.download({
+      url,
+      filename,
+      conflictAction: 'uniquify',
+      saveAs: false,
+      ...(auth ? { headers: [{ name: 'Authorization', value: auth }] } : {}),
+    });
+  return pedir(nomeDoArquivo(nome, ext, pasta))
+    .catch(() => pedir(nomeDoArquivo('Arquivo', ext, pasta)))
+    .then(() => true)
+    .catch(() => false);
 }

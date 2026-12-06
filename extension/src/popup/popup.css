@@ -25,3 +25,4 @@ a { color: #93c5fd; }
 details { margin-top: 14px; }
 summary { cursor: pointer; color: #d4d4d4; }
 .separado { margin-top: 16px; padding-top: 12px; border-top: 1px solid #262626; }
+.topo { margin-top: 0; padding-top: 0; border-top: 0; padding-bottom: 10px; border-bottom: 1px solid #262626; margin-bottom: 6px; }

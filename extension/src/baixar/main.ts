@@ -11,6 +11,7 @@ interface Pedido {
   titulo: string;
   cabecalhos: { nome: string; valor: string }[];
   pagina: string | null;
+  pasta?: string;
 }
 
 interface Chave {
@@ -284,14 +285,14 @@ async function principal() {
     if (!lista.pedacos.length) throw new Error('A lista HLS veio vazia.');
     const partes = await baixarLista(lista, audio ? 'Vídeo' : 'Baixando');
     estado('Gravando o arquivo…');
-    await entregar(partes, lista.mapa ? 'video/mp4' : 'video/mp2t', nomeDoArquivo(pedido.titulo, lista.mapa ? 'mp4' : 'ts'));
+    await entregar(partes, lista.mapa ? 'video/mp4' : 'video/mp2t', nomeDoArquivo(pedido.titulo, lista.mapa ? 'mp4' : 'ts', pedido.pasta));
     if (audio) {
       // O áudio que vem à parte fica num arquivo ao lado: juntar exige o ffmpeg.
       const la = await lerMidia(audio);
       const pa = await baixarLista(la, 'Áudio');
       const ext = la.mapa ? 'm4a' : /\.aac(\?|$)/i.test(la.pedacos[0]?.url ?? '') ? 'aac' : 'ts';
       estado('Gravando o áudio…');
-      await entregar(pa, la.mapa ? 'audio/mp4' : 'audio/aac', nomeDoArquivo(`${pedido.titulo} (áudio)`, ext));
+      await entregar(pa, la.mapa ? 'audio/mp4' : 'audio/aac', nomeDoArquivo(`${pedido.titulo} (áudio)`, ext, pedido.pasta));
     }
     window.removeEventListener('beforeunload', sair);
     await chrome.storage.session.remove(k);

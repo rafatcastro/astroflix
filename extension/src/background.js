@@ -3,7 +3,7 @@
 // navegador o pediu: o Astroflix baixa com eles, como se fosse este navegador,
 // já logado no site.
 
-import { baixarDireto, vigiarDownloads } from './popup/baixar';
+import { baixarConferido, baixarDireto, conferir, nomeLimpo, PASTA, vigiarDownloads } from './popup/baixar';
 
 const MIDIA = /\.(m3u8|mpd|mp4|m4v|webm)(\?|$)/i;
 // Pedaços de um vídeo (segmentos do HLS, faixas do DASH): não são o vídeo.
@@ -417,6 +417,9 @@ chrome.runtime.onMessage.addListener((m, _remetente, responder) => {
   } else if (m?.tipo === 'importar-pagina') {
     void importarPagina(m).catch((e) => estado({ ativo: false, terminou: `erro: ${e.message}` }));
     responder({ ok: true });
+  } else if (m?.tipo === 'baixar-tudo') {
+    void baixarTudo(m.tabId).catch((e) => estadoTudo(m.tabId, { ativo: false, erro: e.message }));
+    responder({ ok: true });
   } else if (m?.tipo === 'parar-lote') {
     parar = true;
     responder({ ok: true });
@@ -581,7 +584,7 @@ async function baixarRajada(tabId) {
   const aula = `${v.pagina}|${titulo}`;
   const feitos = (await chrome.storage.session.get(JA_BAIXADOS))[JA_BAIXADOS] ?? [];
   if (feitos.includes(caminho) || feitos.includes(aula)) return;
-  await chrome.storage.session.set({ [JA_BAIXADOS]: [...feitos, caminho, aula].slice(-500) });
+  await chrome.storage.session.set({ [JA_BAIXADOS]: [...feitos, caminho, aula, v.url].slice(-3000) });
   try {
     await baixarDireto(v, titulo);
     chrome.action.setBadgeText({ tabId, text: '↓' });
@@ -589,4 +592,209 @@ async function baixarRajada(tabId) {
   } catch (e) {
     console.warn('[Astroflix] baixar sozinho:', e?.message ?? e);
   }
+}
+
+// ---------- Baixar todas as mídias da página ----------
+
+// O clique na extensão pega tudo o que a página mostra (imagens, vídeos, áudios),
+// sempre na maior versão que ela oferece, e baixa para Downloads/Astroflix/<página>.
+// Roda aqui porque o popup fecha ao perder o foco. Cada arquivo é conferido pelos
+// bytes antes (só mídia chega ao disco) e a extensão do nome é a do conteúdo.
+
+const SIMULTANEOS_TUDO = 4;
+const MAX_TUDO = 400;
+// A mesma lista do "baixar sozinho": o vídeo que já desceu ao tocar não vai de novo.
+const JA_TUDO = JA_BAIXADOS;
+const caminhoDe = (url) => {
+  try {
+    const u = new URL(url);
+    return u.host + u.pathname; // sem a assinatura, que muda a cada pedido
+  } catch {
+    return url;
+  }
+};
+
+const estadoTudo = async (tabId, patch) => {
+  const k = `tudo:${tabId}`;
+  const atual = (await chrome.storage.session.get(k))[k] ?? {};
+  await chrome.storage.session.set({ [k]: { ...atual, ...patch } });
+};
+
+// Roda dentro da página (e de cada iframe): só pode usar o que está aqui dentro.
+function coletarMidias() {
+  const abs = (u) => {
+    if (!u) return null;
+    try {
+      const x = new URL(u, location.href);
+      return /^https?:$/.test(x.protocol) ? x.href.replace(/#.*$/, '') : null;
+    } catch {
+      return null;
+    }
+  };
+  // O maior candidato do srcset: pelo "w" (largura) ou, sem ele, pelo "x" (densidade).
+  const maiorDoSrcset = (ss) => {
+    let melhor = null;
+    let nota = -1;
+    for (const parte of (ss || '').split(/,\s+(?=\S)/)) {
+      const [u, d = '1x'] = parte.trim().split(/\s+/);
+      const n = d.endsWith('w') ? parseFloat(d) : d.endsWith('x') ? parseFloat(d) * 1000 : 0;
+      if (u && n > nota) {
+        nota = n;
+        melhor = u;
+      }
+    }
+    return melhor;
+  };
+  const IMG = /\.(jpe?g|png|gif|webp|avif|heic)(\?|$)/i;
+  const VID = /\.(mp4|m4v|webm|mov)(\?|$)/i;
+  const AUD = /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)(\?|$)/i;
+  const itens = [];
+  const add = (url, grupo, nome) => {
+    const a = abs(url);
+    if (a && !/\.svg(\?|$)/i.test(a)) itens.push({ url: a, grupo, nome: (nome || '').replace(/\s+/g, ' ').trim().slice(0, 100) });
+  };
+  const pequena = (el) => {
+    const w = el.naturalWidth || el.width || 0;
+    const h = el.naturalHeight || el.height || 0;
+    return w > 0 && h > 0 && w < 100 && h < 100; // ícones, avatares, pixels de rastreio
+  };
+  for (const img of document.querySelectorAll('img')) {
+    if (pequena(img)) continue;
+    const nome = img.alt || img.title;
+    // A miniatura que abre a imagem grande: vale a grande.
+    const link = img.closest('a[href]');
+    if (link && IMG.test(link.href)) {
+      add(link.href, 'imagem', nome);
+      continue;
+    }
+    const pic = img.parentElement?.tagName === 'PICTURE' ? [...img.parentElement.querySelectorAll('source[srcset]')].map((s) => maiorDoSrcset(s.srcset)).filter(Boolean) : [];
+    const ds = img.dataset || {};
+    add(
+      maiorDoSrcset(img.srcset) || maiorDoSrcset(ds.srcset) || pic[0] || ds.src || ds.original || ds.lazySrc || img.currentSrc || img.src,
+      'imagem',
+      nome,
+    );
+  }
+  for (const m of document.querySelectorAll('video, audio')) {
+    const grupo = m.tagName === 'VIDEO' ? 'video' : 'audio';
+    const fontes = [m.currentSrc, m.src, ...[...m.querySelectorAll('source[src]')].map((s) => s.src)].filter((u) => u && !u.startsWith('blob:'));
+    // Várias <source> são o mesmo vídeo em formatos ou tamanhos diferentes: o
+    // primeiro que o navegador escolheu (currentSrc) basta; o resto vai como reserva.
+    if (fontes[0]) add(fontes[0], grupo, m.title || m.getAttribute('aria-label') || '');
+  }
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (VID.test(a.href)) add(a.href, 'video', a.innerText || a.title);
+    else if (AUD.test(a.href)) add(a.href, 'audio', a.innerText || a.title);
+    else if (IMG.test(a.href) && !a.querySelector('img')) add(a.href, 'imagem', a.innerText || a.title);
+  }
+  for (const meta of document.querySelectorAll('meta[property="og:image"], meta[property="og:video"], meta[property="og:video:url"], meta[property="og:audio"]')) {
+    const p = meta.getAttribute('property');
+    add(meta.content, p.includes('video') ? 'video' : p.includes('audio') ? 'audio' : 'imagem', '');
+  }
+  // Fundos em CSS (capas, banners), só os grandes.
+  let n = 0;
+  for (const el of document.querySelectorAll('body *')) {
+    if (++n > 5000) break;
+    const bg = getComputedStyle(el).backgroundImage;
+    if (!bg || bg === 'none' || !bg.includes('url(')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 150 || r.height < 150) continue;
+    for (const m of bg.matchAll(/url\(["']?([^"')]+)["']?\)/g)) add(m[1], 'imagem', el.getAttribute('aria-label') || '');
+  }
+  return itens;
+}
+
+/** O nome da mídia: o texto que a página deu (alt, título) ou o nome do arquivo no endereço. */
+function nomeDaMidia(item) {
+  if (item.nome) return item.nome;
+  try {
+    const base = decodeURIComponent(new URL(item.url).pathname.split('/').pop() || '');
+    return base.replace(/\.[a-z0-9]{2,5}$/i, '');
+  } catch {
+    return '';
+  }
+}
+
+/** Dos .m3u8 que o player pediu, só as listas mestras (cada uma traz todas as qualidades). */
+async function listasMestras(vistos) {
+  const hls = vistos.filter((v) => /\.m3u8(\?|$)/i.test(v.url));
+  const mestras = [];
+  for (const v of hls) {
+    const auth = v.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor;
+    const texto = await fetch(v.url, { credentials: 'include', headers: auth ? { Authorization: auth } : {}, signal: AbortSignal.timeout(10_000) })
+      .then((r) => (r.ok ? r.text() : ''))
+      .catch(() => '');
+    if (texto.includes('#EXT-X-STREAM-INF')) mestras.push(v);
+  }
+  // Sem nenhuma mestra (o site só usa uma qualidade): a última lista pedida.
+  return mestras.length ? mestras : hls.slice(-1);
+}
+
+async function baixarTudo(tabId) {
+  const aba = await chrome.tabs.get(tabId);
+  const pagina = nomeLimpo(aba.title || new URL(aba.url).hostname, 80) || 'Página';
+  const pasta = `${PASTA}/${pagina}`;
+  await chrome.storage.session.set({ [`tudo:${tabId}`]: { ativo: true, pasta, total: 0, feitos: 0, recusados: 0, repetidos: 0, pagina: aba.url } });
+
+  const quadros = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: coletarMidias }).catch(() => []);
+  const daPagina = quadros.flatMap((q) => q.result ?? []);
+
+  // Os vídeos que o player pediu pela rede (o HLS nunca aparece no HTML): os desta página.
+  const k = `aba:${tabId}`;
+  const vistos = ((await chrome.storage.session.get(k))[k] ?? []).filter((v) => v.pagina === aba.url);
+  const mestras = await listasMestras(vistos);
+  const mp4Vistos = vistos.filter((v) => /\.(mp4|m4v|webm)(\?|$)/i.test(v.url));
+
+  // Um endereço só uma vez; o vídeo da rede leva os cabeçalhos (Authorization) junto.
+  const porUrl = new Map();
+  for (const it of daPagina) if (!porUrl.has(it.url)) porUrl.set(it.url, { ...it, auth: null });
+  for (const v of mp4Vistos) porUrl.set(v.url, { url: v.url, grupo: 'video', nome: porUrl.get(v.url)?.nome ?? '', auth: v.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null });
+  const arquivos = [...porUrl.values()].slice(0, MAX_TUDO);
+
+  const feitos = new Set((await chrome.storage.session.get(JA_TUDO))[JA_TUDO] ?? []);
+  const ja = (url) => feitos.has(url) || feitos.has(caminhoDe(url));
+  const novos = arquivos.filter((a) => !ja(a.url));
+  const hlsNovos = mestras.filter((v) => !ja(v.url));
+  const repetidos = arquivos.length - novos.length + (mestras.length - hlsNovos.length);
+  const total = novos.length + hlsNovos.length;
+  let feitosAgora = 0;
+  let recusados = 0;
+  const lembrar = async (url) => {
+    feitos.add(url).add(caminhoDe(url));
+    await chrome.storage.session.set({ [JA_TUDO]: [...feitos].slice(-3000) });
+  };
+  await estadoTudo(tabId, { total, repetidos });
+
+  // Os vídeos HLS: cada um numa aba da extensão, que escolhe a maior qualidade.
+  let ordem = 0;
+  const numero = () => String(++ordem).padStart(3, '0');
+  for (const v of hlsNovos) {
+    const titulo = `${numero()} - ${(await tituloDaAba(tabId)) || 'Vídeo'}`;
+    try {
+      await baixarDireto(v, titulo, pasta);
+      await lembrar(v.url);
+      feitosAgora++;
+    } catch {
+      recusados++;
+    }
+    await estadoTudo(tabId, { feitos: feitosAgora, recusados });
+  }
+
+  // O resto: conferido pelos bytes, 4 por vez, na ordem da página.
+  const fila = novos.map((a) => ({ ...a, n: numero() }));
+  const trabalhador = async () => {
+    for (let a = fila.shift(); a; a = fila.shift()) {
+      const tipo = await conferir(a.url, a.auth);
+      if (!tipo) recusados++;
+      else if (await baixarConferido(a.url, `${a.n} - ${nomeDaMidia(a) || tipo.grupo}`, tipo.ext, pasta, a.auth)) {
+        feitosAgora++;
+        await lembrar(a.url);
+      } else recusados++;
+      await estadoTudo(tabId, { feitos: feitosAgora, recusados });
+    }
+  };
+  await Promise.all(Array.from({ length: SIMULTANEOS_TUDO }, trabalhador));
+  await estadoTudo(tabId, { ativo: false, feitos: feitosAgora, recusados, fim: Date.now() });
+  chrome.action.setBadgeText({ tabId, text: feitosAgora ? String(feitosAgora) : '' });
+  chrome.action.setBadgeBackgroundColor({ tabId, color: '#16a34a' });
 }

@@ -19,7 +19,7 @@ import {
   type Playlist,
   type VideoVisto,
 } from './app';
-import { baixarDireto, PASTA } from './baixar';
+import { PASTA } from './baixar';
 
 interface Mensagem {
   texto: string;
@@ -72,18 +72,25 @@ export function Popup() {
 
   return (
     <main>
-      <h1>Adicionar ao Astroflix</h1>
+      <h1>Astroflix</h1>
       {tela === 'procurando' && (
         <section>
-          <p className="aviso">Procurando o Astroflix…</p>
-          <button onClick={() => setTentativa((n) => n + 1)}>Tentar agora</button>
-          {aba && <BaixarDireto aba={aba} />}
+          {/* App fechado: sem playlist. O clique já baixa tudo da página para
+              Downloads/Astroflix; as playlists só aparecem com o app aberto. */}
+          {aba && <MidiasDaPagina aba={aba} />}
+          <AutoBaixar />
+          <p className="aviso">
+            Astroflix fechado: tudo vai para Downloads/{PASTA}. Abra o app para mandar a uma playlist.{' '}
+            <button onClick={() => setTentativa((n) => n + 1)}>Conectar</button>
+          </p>
         </section>
       )}
       {tela === 'principal' && cfg && aba && <Principal cfg={cfg} aba={aba} avisar={avisar} />}
-      <p className={`aviso ${msg.tipo ?? ''}`} role="status">
-        {msg.texto}
-      </p>
+      {(tela !== 'procurando' || msg.tipo === 'erro') && (
+        <p className={`aviso ${msg.tipo ?? ''}`} role="status">
+          {msg.texto}
+        </p>
+      )}
     </main>
   );
 }
@@ -140,42 +147,76 @@ function ListaDeVideos({ aba, videos, marcado, setMarcado, semPagina }: {
   );
 }
 
-// ---------- Baixar direto (sem o app) ----------
+// ---------- Todas as mídias da página ----------
 
-// Com o app fechado, a aula não fica perdida: o vídeo vai para Downloads/Astroflix
-// e a pessoa importa a pasta depois.
-function BaixarDireto({ aba }: { aba: chrome.tabs.Tab }) {
-  const { titulo, setTitulo, videos, marcado, setMarcado } = useAulaDaAba(aba);
-  const [indo, setIndo] = useState(false);
-  const [msg, setMsg] = useState<Mensagem>({ texto: '' });
+interface Tudo {
+  ativo?: boolean;
+  pasta?: string;
+  total?: number;
+  feitos?: number;
+  recusados?: number;
+  repetidos?: number;
+  erro?: string;
+  pagina?: string;
+}
 
-  async function baixar() {
-    const v = videos[Number(marcado)];
-    if (!v) return;
-    setIndo(true);
-    try {
-      setMsg({ texto: await baixarDireto(v, titulo.trim() || aba.title || 'Aula'), tipo: 'ok' });
-    } catch (e) {
-      setMsg({ texto: (e as Error).message, tipo: 'erro' });
-    } finally {
-      setIndo(false);
-    }
-  }
+// O clique na extensão já baixa tudo o que a página mostra (background.js). O que
+// já foi baixado nesta sessão não vai de novo, então reabrir o popup não duplica.
+function MidiasDaPagina({ aba }: { aba: chrome.tabs.Tab }) {
+  const k = `tudo:${aba.id}`;
+  const [ligado, setLigado] = useState(true);
+  const [tudo, setTudo] = useState<Tudo | null>(null);
+  const web = /^https?:/.test(aba.url ?? '');
+
+  const comecar = () => void chrome.runtime.sendMessage({ tipo: 'baixar-tudo', tabId: aba.id });
+
+  useEffect(() => {
+    if (!web) return;
+    void (async () => {
+      const { baixarTudoAoAbrir } = await chrome.storage.local.get('baixarTudoAoAbrir');
+      const atual = (await chrome.storage.session.get(k))[k] as Tudo | undefined;
+      setLigado(baixarTudoAoAbrir !== false);
+      setTudo(atual ?? null);
+      if (baixarTudoAoAbrir !== false && !atual?.ativo) comecar();
+    })();
+    const mudou = (m: Record<string, chrome.storage.StorageChange>) => m[k] && setTudo(m[k].newValue as Tudo);
+    chrome.storage.session.onChanged.addListener(mudou);
+    return () => chrome.storage.session.onChanged.removeListener(mudou);
+  }, []);
+
+  if (!web) return null;
+  const t = tudo;
+  const resumo = !t
+    ? ''
+    : t.erro
+      ? `Não deu: ${t.erro}`
+      : t.ativo
+        ? `Baixando ${t.feitos ?? 0} de ${t.total ?? '…'} mídia(s)…`
+        : `${t.feitos ?? 0} mídia(s) baixada(s) em Downloads/${t.pasta ?? PASTA}.` +
+          (t.recusados ? ` ${t.recusados} recusada(s) (não eram mídia ou não responderam).` : '') +
+          (t.repetidos ? ` ${t.repetidos} já baixada(s) antes.` : '');
 
   return (
-    <div className="separado">
-      <AutoBaixar />
-      <p className="aviso">Ou baixe esta aula agora; importe a pasta Downloads/{PASTA} no app depois.</p>
-      <label htmlFor="titulo-direto">Nome do arquivo</label>
-      <input id="titulo-direto" value={titulo} onChange={(e) => setTitulo(e.target.value)} />
-      <label>Vídeo</label>
-      <ListaDeVideos aba={aba} videos={videos} marcado={marcado} setMarcado={setMarcado} semPagina />
-      <button className="principal" disabled={indo || !videos.length} onClick={() => void baixar()}>
-        {indo ? 'Começando…' : 'Baixar direto'}
-      </button>
-      <p className={`aviso ${msg.tipo ?? ''}`} role="status">
-        {msg.texto}
+    <div className="separado topo">
+      <div className="linha">
+        <button className="cheio" disabled={!!t?.ativo} onClick={comecar}>
+          {t?.ativo ? 'Baixando…' : 'Baixar todas as mídias da página'}
+        </button>
+      </div>
+      <p className={`aviso ${t?.erro ? 'erro' : t && !t.ativo ? 'ok' : ''}`} role="status">
+        {resumo}
       </p>
+      <label className="video modo">
+        <input
+          type="checkbox"
+          checked={ligado}
+          onChange={(e) => {
+            setLigado(e.target.checked);
+            void chrome.storage.local.set({ baixarTudoAoAbrir: e.target.checked });
+          }}
+        />
+        Baixar tudo ao clicar na extensão
+      </label>
     </div>
   );
 }
@@ -196,7 +237,7 @@ function AutoBaixar() {
           void chrome.storage.local.set({ baixarSozinho: e.target.checked });
         }}
       />
-      Baixar sozinho cada aula que tocar, na maior qualidade, enquanto o app está fechado
+      Baixar sozinho cada vídeo que tocar, enquanto o app está fechado
     </label>
   );
 }
