@@ -24,3 +24,4 @@ button:disabled { opacity: 0.4; cursor: default; }
 a { color: #93c5fd; }
 details { margin-top: 14px; }
 summary { cursor: pointer; color: #d4d4d4; }
+.separado { margin-top: 16px; padding-top: 12px; border-top: 1px solid #262626; }

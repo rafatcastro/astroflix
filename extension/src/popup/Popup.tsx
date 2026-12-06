@@ -19,6 +19,7 @@ import {
   type Playlist,
   type VideoVisto,
 } from './app';
+import { baixarDireto, PASTA } from './baixar';
 
 interface Mensagem {
   texto: string;
@@ -75,9 +76,8 @@ export function Popup() {
       {tela === 'procurando' && (
         <section>
           <p className="aviso">Procurando o Astroflix…</p>
-          <button className="principal" onClick={() => setTentativa((n) => n + 1)}>
-            Tentar agora
-          </button>
+          <button onClick={() => setTentativa((n) => n + 1)}>Tentar agora</button>
+          {aba && <BaixarDireto aba={aba} />}
         </section>
       )}
       {tela === 'principal' && cfg && aba && <Principal cfg={cfg} aba={aba} avisar={avisar} />}
@@ -88,15 +88,105 @@ export function Popup() {
   );
 }
 
+/**
+ * O título da aula e os vídeos que esta aba pediu. Os desta página primeiro (num
+ * site em JavaScript a aba guarda os das aulas anteriores também); dentro, a lista
+ * do HLS/DASH antes de um .mp4 solto.
+ */
+function useAulaDaAba(aba: chrome.tabs.Tab, pronto = true) {
+  const [titulo, setTitulo] = useState('');
+  const [videos, setVideos] = useState<VideoVisto[]>([]);
+  const [marcado, setMarcado] = useState('pagina');
+  useEffect(() => {
+    if (!pronto) return;
+    void (async () => {
+      setTitulo(await tituloDaAula(aba));
+      const k = `aba:${aba.id}`;
+      const todos = ((await chrome.storage.session.get(k))[k] as VideoVisto[] | undefined) ?? [];
+      const peso = (v: VideoVisto) => (v.pagina === aba.url ? 0 : 2) + (/\.(m3u8|mpd)(\?|$)/i.test(v.url) ? 0 : 1);
+      const ordenados = [...todos].sort((a, b) => peso(a) - peso(b) || b.quando - a.quando);
+      setVideos(ordenados);
+      setMarcado(ordenados.length ? '0' : 'pagina');
+    })();
+    // Só na abertura do popup: a aba não muda enquanto ele está aberto.
+  }, [pronto]);
+  return { titulo, setTitulo, videos, marcado, setMarcado };
+}
+
+function ListaDeVideos({ aba, videos, marcado, setMarcado, semPagina }: {
+  aba: chrome.tabs.Tab;
+  videos: VideoVisto[];
+  marcado: string;
+  setMarcado: (m: string) => void;
+  semPagina?: boolean;
+}) {
+  return (
+    <div className="videos">
+      {videos.map((v, i) => (
+        <label key={v.url} className="video">
+          <input type="radio" name="video" checked={marcado === String(i)} onChange={() => setMarcado(String(i))} />
+          {`${v.pagina === aba.url ? '' : '(outra página) '}${v.url}`}
+        </label>
+      ))}
+      {semPagina ? (
+        !videos.length && <p className="aviso">Nenhum vídeo visto ainda: dê play na aula e abra de novo.</p>
+      ) : (
+        <label className="video">
+          <input type="radio" name="video" checked={marcado === 'pagina'} onChange={() => setMarcado('pagina')} />
+          {videos.length ? 'Nenhum destes: mandar só a página' : 'Nenhum vídeo visto ainda: dê play e abra de novo, ou mande a página'}
+        </label>
+      )}
+    </div>
+  );
+}
+
+// ---------- Baixar direto (sem o app) ----------
+
+// Com o app fechado, a aula não fica perdida: o vídeo vai para Downloads/Astroflix
+// e a pessoa importa a pasta depois.
+function BaixarDireto({ aba }: { aba: chrome.tabs.Tab }) {
+  const { titulo, setTitulo, videos, marcado, setMarcado } = useAulaDaAba(aba);
+  const [indo, setIndo] = useState(false);
+  const [msg, setMsg] = useState<Mensagem>({ texto: '' });
+
+  async function baixar() {
+    const v = videos[Number(marcado)];
+    if (!v) return;
+    setIndo(true);
+    try {
+      setMsg({ texto: await baixarDireto(v, titulo.trim() || aba.title || 'Aula'), tipo: 'ok' });
+    } catch (e) {
+      setMsg({ texto: (e as Error).message, tipo: 'erro' });
+    } finally {
+      setIndo(false);
+    }
+  }
+
+  return (
+    <div className="separado">
+      <p className="aviso">Sem o app agora? Baixe o vídeo para Downloads/{PASTA} e importe a pasta depois.</p>
+      <label htmlFor="titulo-direto">Nome do arquivo</label>
+      <input id="titulo-direto" value={titulo} onChange={(e) => setTitulo(e.target.value)} />
+      <label>Vídeo</label>
+      <ListaDeVideos aba={aba} videos={videos} marcado={marcado} setMarcado={setMarcado} semPagina />
+      <button className="principal" disabled={indo || !videos.length} onClick={() => void baixar()}>
+        {indo ? 'Começando…' : 'Baixar direto'}
+      </button>
+      <p className={`aviso ${msg.tipo ?? ''}`} role="status">
+        {msg.texto}
+      </p>
+    </div>
+  );
+}
+
 function Principal({ cfg, aba, avisar }: { cfg: Config; aba: chrome.tabs.Tab; avisar: Avisar }) {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [valor, setValor] = useState('');
   const [novaAberta, setNovaAberta] = useState(false);
   const [novaNome, setNovaNome] = useState('');
   const novaRef = useRef<HTMLInputElement>(null);
-  const [titulo, setTitulo] = useState('');
-  const [videos, setVideos] = useState<VideoVisto[]>([]);
-  const [marcado, setMarcado] = useState('pagina');
+  const [conectado, setConectado] = useState(false);
+  const { titulo, setTitulo, videos, marcado, setMarcado } = useAulaDaAba(aba, conectado);
   const [enviando, setEnviando] = useState(false);
 
   async function carregarPlaylists(escolher?: string) {
@@ -114,15 +204,7 @@ function Principal({ cfg, aba, avisar }: { cfg: Config; aba: chrome.tabs.Tab; av
         const m = (e as Error).message;
         return avisar(ERROS[m] ?? `Erro: ${m}`, 'erro');
       }
-      setTitulo(await tituloDaAula(aba));
-      const k = `aba:${aba.id}`;
-      const todos = ((await chrome.storage.session.get(k))[k] as VideoVisto[] | undefined) ?? [];
-      // Os desta página primeiro (num site em JavaScript a aba guarda os das aulas
-      // anteriores também); dentro, a lista do HLS/DASH antes de um .mp4 solto.
-      const peso = (v: VideoVisto) => (v.pagina === aba.url ? 0 : 2) + (/\.(m3u8|mpd)(\?|$)/i.test(v.url) ? 0 : 1);
-      const ordenados = [...todos].sort((a, b) => peso(a) - peso(b) || b.quando - a.quando);
-      setVideos(ordenados);
-      setMarcado(ordenados.length ? '0' : 'pagina');
+      setConectado(true);
     })();
     // Só na abertura do popup: cfg e aba não mudam enquanto ele está aberto.
   }, []);
@@ -227,18 +309,7 @@ function Principal({ cfg, aba, avisar }: { cfg: Config; aba: chrome.tabs.Tab; av
       <input id="titulo" value={titulo} onChange={(e) => setTitulo(e.target.value)} />
 
       <label>Vídeo</label>
-      <div className="videos">
-        {videos.map((v, i) => (
-          <label key={v.url} className="video">
-            <input type="radio" name="video" checked={marcado === String(i)} onChange={() => setMarcado(String(i))} />
-            {`${v.pagina === aba.url ? '' : '(outra página) '}${v.url}`}
-          </label>
-        ))}
-        <label className="video">
-          <input type="radio" name="video" checked={marcado === 'pagina'} onChange={() => setMarcado('pagina')} />
-          {videos.length ? 'Nenhum destes: mandar só a página' : 'Nenhum vídeo visto ainda: dê play e abra de novo, ou mande a página'}
-        </label>
-      </div>
+      <ListaDeVideos aba={aba} videos={videos} marcado={marcado} setMarcado={setMarcado} />
 
       <button className="principal" disabled={enviando} onClick={() => void adicionar()}>
         Adicionar

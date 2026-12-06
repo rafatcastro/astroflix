@@ -14,5 +14,7 @@ export default defineConfig({
     // Sem minificar: o executeScript manda o texto de cada `func` para a página,
     // e um erro no console da aba fica legível. O tamanho não importa aqui.
     minify: false,
+    // A aba do "Baixar direto" de um HLS: não está no manifest, então entra aqui.
+    rollupOptions: { input: { baixar: 'src/baixar/index.html' } },
   },
 });
