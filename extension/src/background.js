@@ -705,7 +705,7 @@ async function baixarTudo(idPedido) {
   const aba = await abaValida(idPedido);
   const tabId = aba.id;
   const pagina = nomeLimpo(aba.title || new URL(aba.url).hostname, 80) || 'Página';
-  const pasta = `${PASTA}/${pagina}`;
+  let pasta = `${PASTA}/${pagina}`;
   await chrome.storage.session.set({ [`tudo:${idPedido}`]: { ativo: true, pasta, total: 0, feitos: 0, recusados: 0, repetidos: 0, pagina: aba.url } });
 
   const quadros = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: coletarMidias }).catch(() => []);
@@ -740,13 +740,16 @@ async function baixarTudo(idPedido) {
     feitos.add(url).add(caminhoDe(url));
     await chrome.storage.session.set({ [JA_TUDO]: [...feitos].slice(-3000) });
   };
-  await estadoTudo(idPedido, { total, repetidos });
+  // Um arquivo só não ganha pasta nem número: vai direto para Downloads/Astroflix.
+  const unico = total === 1;
+  if (unico) pasta = PASTA;
+  await estadoTudo(idPedido, { total, repetidos, pasta });
 
   // Os vídeos HLS: cada um numa aba da extensão, que escolhe a maior qualidade.
   let ordem = 0;
-  const numero = () => String(++ordem).padStart(3, '0');
+  const numero = () => (unico ? '' : `${String(++ordem).padStart(3, '0')} - `);
   for (const v of hlsNovos) {
-    const titulo = `${numero()} - ${(await tituloDaAba(tabId)) || 'Vídeo'}`;
+    const titulo = `${numero()}${(await tituloDaAba(tabId)) || 'Vídeo'}`;
     try {
       await baixarDireto(v, titulo, pasta);
       await lembrar(v.url);
@@ -765,7 +768,7 @@ async function baixarTudo(idPedido) {
       await prepararAcesso(a.url, aba.url, a.cabecalhos ?? []);
       const tipo = await conferir(a.url, a.auth);
       if (!tipo) recusados++;
-      else if (await baixarConferido(a.url, `${a.n} - ${nomeDaMidia(a) || tipo.grupo}`, tipo.ext, pasta, a.auth)) {
+      else if (await baixarConferido(a.url, `${a.n}${nomeDaMidia(a) || tipo.grupo}`, tipo.ext, pasta, a.auth)) {
         feitosAgora++;
         await lembrar(a.url);
       } else recusados++;
@@ -780,14 +783,6 @@ async function baixarTudo(idPedido) {
 
 // ---------- Salvar um só (o botão sobre o vídeo ou a imagem) ----------
 
-async function pastaDaAba(aba) {
-  let host = 'Página';
-  try {
-    host = new URL(aba.url).hostname;
-  } catch {}
-  return `${PASTA}/${nomeLimpo(aba.title || host, 80) || 'Página'}`;
-}
-
 /**
  * Salva a mídia em que a pessoa clicou. Um <video> com src blob: é tocado pelo
  * player em pedaços (HLS/DASH): aí o vídeo é o .m3u8 que a aba pediu, na maior
@@ -795,7 +790,8 @@ async function pastaDaAba(aba) {
  */
 async function baixarUm(tabId, m) {
   const aba = await abaValida(tabId);
-  const pasta = await pastaDaAba(aba);
+  // Um arquivo só: direto em Downloads/Astroflix, sem pasta da página.
+  const pasta = PASTA;
   const k = `aba:${tabId}`;
   const vistos = ((await chrome.storage.session.get(k))[k] ?? []).filter((v) => v.pagina === aba.url);
   const authDe = (v) => v?.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null;
