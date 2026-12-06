@@ -52,3 +52,7 @@ desktop/src-tauri/gen/
 
 research_notes/
 reports/
+
+# A extensão do Firefox (pnpm --filter extension build:firefox): gerada, e a pasta leva a chave do app.
+extension/dist-firefox/
+extension/astroflix-firefox.zip

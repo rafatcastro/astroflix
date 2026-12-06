@@ -168,8 +168,20 @@ export async function baixarDireto(v: VideoVisto, titulo: string, pasta = PASTA)
       ...(auth ? { headers: [{ name: 'Authorization', value: auth }] } : {}),
     });
   // Um nome que o sistema recusa ainda assim baixa, com o nome genérico.
-  await pedir(nomeDoArquivo(titulo, ext, pasta)).catch(() => pedir(nomeDoArquivo('Aula', ext, pasta)));
-  return `Baixando para Downloads/${PASTA}. Acompanhe nos downloads do Chrome.`;
+  await registrarDownload(await pedir(nomeDoArquivo(titulo, ext, pasta)).catch(() => pedir(nomeDoArquivo('Aula', ext, pasta))));
+  return `Baixando para Downloads/${PASTA}. Acompanhe nos downloads do navegador.`;
+}
+
+const NOSSOS = 'nossosDownloads';
+
+/**
+ * Anota o download como desta extensão, para o vigia. O Chrome diz isso sozinho
+ * (byExtensionId), o Firefox não.
+ */
+export async function registrarDownload(id: number | undefined): Promise<void> {
+  if (id == null) return;
+  const lista = ((await chrome.storage.session.get(NOSSOS))[NOSSOS] as number[] | undefined) ?? [];
+  await chrome.storage.session.set({ [NOSSOS]: [...lista, id].slice(-2000) });
 }
 
 const MIME_OK = /^(video|audio)\/|^image\/(jpeg|png|gif|webp|avif|heic|heif)$|^application\/(octet-stream|mp4|vnd\.apple\.mpegurl|x-mpegurl)$|^binary\//i;
@@ -184,7 +196,9 @@ export function vigiarDownloads() {
   chrome.downloads.onChanged.addListener(async (d) => {
     if (!d.danger && !d.mime && !d.state && !d.filename) return;
     const [item] = await chrome.downloads.search({ id: d.id });
-    if (!item || item.byExtensionId !== chrome.runtime.id) return;
+    if (!item) return;
+    const nossos = ((await chrome.storage.session.get(NOSSOS))[NOSSOS] as number[] | undefined) ?? [];
+    if (item.byExtensionId !== chrome.runtime.id && !nossos.includes(item.id)) return;
     const perigoso = item.danger && !DANGER_OK.has(item.danger);
     const naoMidia = item.mime && !item.url.startsWith('blob:') && !MIME_OK.test(item.mime);
     if (!perigoso && !naoMidia) return;
@@ -210,6 +224,6 @@ export async function baixarConferido(url: string, nome: string, ext: string, pa
     });
   return pedir(nomeDoArquivo(nome, ext, pasta))
     .catch(() => pedir(nomeDoArquivo('Arquivo', ext, pasta)))
-    .then(() => true)
+    .then(async (id) => (await registrarDownload(id), true))
     .catch(() => false);
 }

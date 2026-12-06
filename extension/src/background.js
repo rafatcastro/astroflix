@@ -28,11 +28,15 @@ async function guardar(tabId, item) {
   chrome.action.setBadgeBackgroundColor({ tabId, color: '#2563eb' });
 }
 
-chrome.webRequest.onSendHeaders.addListener(
-  (d) => {
+// Páginas da própria extensão (no Chrome chrome-extension://, no Firefox moz-extension://).
+const DA_EXTENSAO = /^(chrome|moz)-extension:/;
+
+function aoPedirMidia(d) {
+  {
     if (d.tabId < 0 || !/^https?:/.test(d.url)) return;
     // A aba do "Baixar direto" pedindo o .m3u8 não é aula nova (senão baixaria em laço).
-    if (d.initiator?.startsWith('chrome-extension://')) return;
+    // (no Firefox quem pediu vem em originUrl, não em initiator)
+    if (DA_EXTENSAO.test(d.initiator ?? d.originUrl ?? '')) return;
     // 'media' é o src de um <video>/<audio> pedido direto, mesmo sem extensão no endereço.
     if ((!MIDIA.test(d.url) && d.type !== 'media') || PEDACO.test(d.url)) return;
     // O próprio Astroflix tocando uma aula não é vídeo novo.
@@ -40,16 +44,26 @@ chrome.webRequest.onSendHeaders.addListener(
     const cabecalhos = (d.requestHeaders ?? [])
       .filter((h) => UTEIS.has(h.name.toLowerCase()) && h.value)
       .map((h) => ({ nome: h.name, valor: h.value }));
-    chrome.tabs.get(d.tabId, (tab) => {
-      if (chrome.runtime.lastError || !tab || tab.url?.startsWith('chrome-extension://')) return;
-      const item = { url: d.url, pagina: tab.url ?? null, cabecalhos, quando: Date.now() };
-      void guardar(d.tabId, item);
-      ouvirParaBaixar(d.tabId, item);
-    });
-  },
-  { urls: ['<all_urls>'] },
-  ['requestHeaders', 'extraHeaders'],
-);
+    // Com Promise, não callback: o browser.* do Firefox não aceita callback.
+    void chrome.tabs
+      .get(d.tabId)
+      .then((tab) => {
+        if (!tab || DA_EXTENSAO.test(tab.url ?? '')) return;
+        const item = { url: d.url, pagina: tab.url ?? null, cabecalhos, quando: Date.now() };
+        void guardar(d.tabId, item);
+        ouvirParaBaixar(d.tabId, item);
+      })
+      .catch(() => {});
+  }
+}
+
+// O 'extraHeaders' (que traz Cookie e Referer no Chrome) não existe no Firefox,
+// que já manda todos os cabeçalhos: lá a opção desconhecida derrubaria o listener.
+try {
+  chrome.webRequest.onSendHeaders.addListener(aoPedirMidia, { urls: ['<all_urls>'] }, ['requestHeaders', 'extraHeaders']);
+} catch {
+  chrome.webRequest.onSendHeaders.addListener(aoPedirMidia, { urls: ['<all_urls>'] }, ['requestHeaders']);
+}
 
 // Aba fechada: esquece. Página nova (inclusive troca de aula num site em
 // JavaScript): o contador passa a contar só os vídeos dela.

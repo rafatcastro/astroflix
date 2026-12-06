@@ -3,7 +3,7 @@
 // (e decifrado, no AES-128) e tudo é juntado num arquivo só, entregue ao
 // gerenciador de downloads do Chrome em Downloads/Astroflix. Fica numa aba, e não
 // no popup, porque o popup fecha ao perder o foco.
-import { nomeDoArquivo, tipoDaMidia } from '../popup/baixar';
+import { nomeDoArquivo, registrarDownload, tipoDaMidia } from '../popup/baixar';
 import './baixar.css';
 
 interface Pedido {
@@ -211,7 +211,8 @@ async function entregar(partes: Blob[], tipo: string, nome: string): Promise<voi
   const id = await chrome.downloads
     .download({ url, filename: nome, conflictAction: 'uniquify', saveAs: false })
     .catch(() => chrome.downloads.download({ url, filename: nome.replace(/[^/]+(\.\w+)$/, 'Aula$1'), conflictAction: 'uniquify', saveAs: false }));
-  // O Blob só pode ser solto quando o Chrome terminou de gravar.
+  await registrarDownload(id);
+  // O Blob só pode ser solto quando o navegador terminou de gravar.
   await new Promise<void>((pronto, falhou) => {
     const ouvir = (d: chrome.downloads.DownloadDelta) => {
       if (d.id !== id || !d.state) return;
