@@ -164,7 +164,8 @@ function BaixarDireto({ aba }: { aba: chrome.tabs.Tab }) {
 
   return (
     <div className="separado">
-      <p className="aviso">Sem o app agora? Baixe o vídeo para Downloads/{PASTA} e importe a pasta depois.</p>
+      <AutoBaixar />
+      <p className="aviso">Ou baixe esta aula agora; importe a pasta Downloads/{PASTA} no app depois.</p>
       <label htmlFor="titulo-direto">Nome do arquivo</label>
       <input id="titulo-direto" value={titulo} onChange={(e) => setTitulo(e.target.value)} />
       <label>Vídeo</label>
@@ -176,6 +177,27 @@ function BaixarDireto({ aba }: { aba: chrome.tabs.Tab }) {
         {msg.texto}
       </p>
     </div>
+  );
+}
+
+// Com o app fechado, cada aula que toca já vai sozinha (background.js); aqui só se liga e desliga.
+function AutoBaixar() {
+  const [ligado, setLigado] = useState(true);
+  useEffect(() => {
+    void chrome.storage.local.get('baixarSozinho').then((r) => setLigado(r.baixarSozinho !== false));
+  }, []);
+  return (
+    <label className="video modo">
+      <input
+        type="checkbox"
+        checked={ligado}
+        onChange={(e) => {
+          setLigado(e.target.checked);
+          void chrome.storage.local.set({ baixarSozinho: e.target.checked });
+        }}
+      />
+      Baixar sozinho cada aula que tocar, na maior qualidade, enquanto o app está fechado
+    </label>
   );
 }
 

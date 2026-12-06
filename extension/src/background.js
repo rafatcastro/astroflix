@@ -3,6 +3,8 @@
 // navegador o pediu: o Astroflix baixa com eles, como se fosse este navegador,
 // já logado no site.
 
+import { baixarDireto, vigiarDownloads } from './popup/baixar';
+
 const MIDIA = /\.(m3u8|mpd|mp4|m4v|webm)(\?|$)/i;
 // Pedaços de um vídeo (segmentos do HLS, faixas do DASH): não são o vídeo.
 const PEDACO = /\.(ts|m4s|aac|vtt)(\?|$)|[/_-](seg|segment|chunk|frag)[-_]?\d+/i;
@@ -27,6 +29,8 @@ async function guardar(tabId, item) {
 chrome.webRequest.onSendHeaders.addListener(
   (d) => {
     if (d.tabId < 0 || !/^https?:/.test(d.url)) return;
+    // A aba do "Baixar direto" pedindo o .m3u8 não é aula nova (senão baixaria em laço).
+    if (d.initiator?.startsWith('chrome-extension://')) return;
     if (!MIDIA.test(d.url) || PEDACO.test(d.url)) return;
     // O próprio Astroflix tocando uma aula não é vídeo novo.
     if (/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(d.url)) return;
@@ -34,8 +38,10 @@ chrome.webRequest.onSendHeaders.addListener(
       .filter((h) => UTEIS.has(h.name.toLowerCase()) && h.value)
       .map((h) => ({ nome: h.name, valor: h.value }));
     chrome.tabs.get(d.tabId, (tab) => {
-      if (chrome.runtime.lastError || !tab) return;
-      void guardar(d.tabId, { url: d.url, pagina: tab.url ?? null, cabecalhos, quando: Date.now() });
+      if (chrome.runtime.lastError || !tab || tab.url?.startsWith('chrome-extension://')) return;
+      const item = { url: d.url, pagina: tab.url ?? null, cabecalhos, quando: Date.now() };
+      void guardar(d.tabId, item);
+      ouvirParaBaixar(d.tabId, item);
     });
   },
   { urls: ['<all_urls>'] },
@@ -521,3 +527,66 @@ async function aulaDaUdemy(url) {
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.tipo === 'udemy-agora') void atenderUdemy();
 });
+
+// ---------- Baixar sozinho, sem o app ----------
+
+// Com o Astroflix fechado, cada aula que toca vai sozinha para Downloads/Astroflix
+// (sem abrir o popup), para ser importada depois. Com o app aberto, nada muda: a
+// pessoa manda para a playlist pelo popup. Desligável no popup (baixarSozinho).
+
+vigiarDownloads();
+
+// O player pede vários vídeos de uma vez (a lista mestra do HLS e logo as
+// variantes; o .mp4 em vários Ranges): espera a rajada acabar e escolhe um só.
+const RAJADA_MS = 2500;
+const rajadas = new Map();
+const JA_BAIXADOS = 'baixadosSozinho';
+
+function ouvirParaBaixar(tabId, item) {
+  if (/\.mpd(\?|$)/i.test(item.url)) return;
+  const r = rajadas.get(tabId) ?? { itens: [] };
+  clearTimeout(r.timer);
+  r.itens.push(item);
+  r.timer = setTimeout(() => void baixarRajada(tabId), RAJADA_MS);
+  rajadas.set(tabId, r);
+}
+
+/** O app está aberto se alguma porta dele responde (qualquer status: 401 também é ele). */
+async function appAberto() {
+  const portas = Array.from({ length: 21 }, (_, i) => 7777 + i);
+  try {
+    await Promise.any(portas.map((p) => fetch(`http://127.0.0.1:${p}/api/extensao/ping`, { signal: AbortSignal.timeout(800) })));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function baixarRajada(tabId) {
+  const r = rajadas.get(tabId);
+  rajadas.delete(tabId);
+  if (!r) return;
+  const { baixarSozinho = true } = await chrome.storage.local.get('baixarSozinho');
+  if (!baixarSozinho || (await appAberto())) return;
+  // Maior qualidade: a lista mestra do HLS (o primeiro .m3u8 da rajada, que traz
+  // todas as variantes; a aba de download escolhe a maior). Sem HLS, o .mp4.
+  const v = r.itens.find((x) => /\.m3u8(\?|$)/i.test(x.url)) ?? r.itens[0];
+  if (!v) return;
+  const titulo = (await tituloDaAba(tabId)) || 'Aula';
+  let caminho = v.url;
+  try {
+    const u = new URL(v.url);
+    caminho = u.host + u.pathname; // sem a assinatura, que muda a cada pedido
+  } catch {}
+  const aula = `${v.pagina}|${titulo}`;
+  const feitos = (await chrome.storage.session.get(JA_BAIXADOS))[JA_BAIXADOS] ?? [];
+  if (feitos.includes(caminho) || feitos.includes(aula)) return;
+  await chrome.storage.session.set({ [JA_BAIXADOS]: [...feitos, caminho, aula].slice(-500) });
+  try {
+    await baixarDireto(v, titulo);
+    chrome.action.setBadgeText({ tabId, text: '↓' });
+    chrome.action.setBadgeBackgroundColor({ tabId, color: '#16a34a' });
+  } catch (e) {
+    console.warn('[Astroflix] baixar sozinho:', e?.message ?? e);
+  }
+}

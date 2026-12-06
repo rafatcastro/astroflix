@@ -3,7 +3,7 @@
 // (e decifrado, no AES-128) e tudo é juntado num arquivo só, entregue ao
 // gerenciador de downloads do Chrome em Downloads/Astroflix. Fica numa aba, e não
 // no popup, porque o popup fecha ao perder o foco.
-import { nomeDoArquivo } from '../popup/baixar';
+import { nomeDoArquivo, tipoDaMidia } from '../popup/baixar';
 import './baixar.css';
 
 interface Pedido {
@@ -72,16 +72,24 @@ function atributos(linha: string): Record<string, string> {
 
 const linhas = (texto: string) => texto.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
-/** Numa lista mestra, a variante de maior qualidade e, se o áudio vem à parte, a lista dele. */
+/**
+ * Numa lista mestra, a variante de maior qualidade e, se o áudio vem à parte, a
+ * lista dele. Vale primeiro a resolução e só depois a banda: um 720p com banda
+ * alta (codec pior) não ganha de um 1080p; no empate de resolução, a banda maior
+ * costuma ser a que traz o áudio melhor.
+ */
 function escolherVariante(texto: string, base: string): { video: string; audio: string | null } | null {
   const ls = linhas(texto);
-  let melhor: { url: string; banda: number; audio?: string } | null = null;
+  let melhor: { url: string; area: number; banda: number; audio?: string } | null = null;
   ls.forEach((l, i) => {
     if (!l.startsWith('#EXT-X-STREAM-INF')) return;
     const a = atributos(l.slice(l.indexOf(':') + 1));
     const uri = ls.slice(i + 1).find((x) => !x.startsWith('#'));
     const banda = Number(a.BANDWIDTH ?? a['AVERAGE-BANDWIDTH'] ?? 0);
-    if (uri && (!melhor || banda > melhor.banda)) melhor = { url: new URL(uri, base).href, banda, audio: a.AUDIO };
+    const [lar, alt] = (a.RESOLUTION ?? '0x0').split('x').map(Number);
+    const area = (lar || 0) * (alt || 0);
+    const m = melhor as { area: number; banda: number } | null;
+    if (uri && (!m || area > m.area || (area === m.area && banda > m.banda))) melhor = { url: new URL(uri, base).href, area, banda, audio: a.AUDIO };
   });
   if (!melhor) return null;
   const { url, audio: grupo } = melhor as { url: string; audio?: string };
@@ -91,7 +99,9 @@ function escolherVariante(texto: string, base: string): { video: string; audio: 
       .filter((l) => l.startsWith('#EXT-X-MEDIA'))
       .map((l) => atributos(l.slice(l.indexOf(':') + 1)))
       .filter((a) => a.TYPE === 'AUDIO' && a['GROUP-ID'] === grupo && a.URI);
-    const f = faixas.find((a) => a.DEFAULT === 'YES') ?? faixas[0];
+    // Mais canais primeiro (5.1 antes do estéreo); no empate, a padrão do site (o idioma original).
+    const canais = (a: Record<string, string>) => parseInt(a.CHANNELS ?? '2', 10) || 2;
+    const f = [...faixas].sort((x, y) => canais(y) - canais(x) || Number(y.DEFAULT === 'YES') - Number(x.DEFAULT === 'YES'))[0];
     if (f) audio = new URL(f.URI, base).href;
   }
   return { video: url, audio };
@@ -170,6 +180,9 @@ async function baixarLista(lista: Lista, rotulo: string): Promise<Blob[]> {
       const i = proximo++;
       const p = lista.pedacos[i];
       const dados = await decifrar(await (await pedir(p.url, p.faixa)).arrayBuffer(), p);
+      // Cada pedaço tem de ser mídia de verdade: um servidor que devolve uma página
+      // de erro, um script ou um executável no lugar do vídeo para tudo aqui.
+      if (!tipoDaMidia(new Uint8Array(dados, 0, Math.min(dados.byteLength, 400)), !!lista.mapa)) throw new Error('nao-midia');
       partes[i] = new Blob([dados]);
       feitos++;
       bytes += dados.byteLength;
@@ -179,7 +192,9 @@ async function baixarLista(lista: Lista, rotulo: string): Promise<Blob[]> {
   await Promise.all(Array.from({ length: Math.min(SIMULTANEOS, lista.pedacos.length) }, trabalhador));
   if (lista.mapa) {
     const m = lista.mapa;
-    partes.unshift(new Blob([await decifrar(await (await pedir(m.url, m.faixa)).arrayBuffer(), m)]));
+    const init = await decifrar(await (await pedir(m.url, m.faixa)).arrayBuffer(), m);
+    if (tipoDaMidia(new Uint8Array(init, 0, Math.min(init.byteLength, 400)), true) !== 'mp4') throw new Error('nao-midia');
+    partes.unshift(new Blob([init]));
   }
   return partes;
 }
@@ -289,6 +304,8 @@ async function principal() {
     estado(
       m === 'drm'
         ? 'Este vídeo tem DRM: o site só deixa assistir no player dele.'
+        : m === 'nao-midia'
+        ? 'Parado por segurança: o servidor mandou algo que não é vídeo nem áudio. Nada foi gravado.'
         : `Não deu para baixar: ${m}. Se a aula ficou muito tempo aberta, recarregue-a, dê play e peça de novo.`,
     );
     $('estado').classList.add('erro');
