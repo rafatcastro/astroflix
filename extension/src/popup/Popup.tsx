@@ -81,7 +81,6 @@ export function Popup() {
           {/* App fechado: sem playlist. O clique já baixa tudo da página para
               Downloads/Astroflix; as playlists só aparecem com o app aberto. */}
           {aba && <MidiasDaPagina aba={aba} />}
-          <AutoBaixar />
           <p className="aviso">
             Astroflix fechado: tudo vai para Downloads/{PASTA}. Abra o app para mandar a uma playlist.{' '}
             <button onClick={() => setTentativa((n) => n + 1)}>Conectar</button>
@@ -221,27 +220,6 @@ function MidiasDaPagina({ aba }: { aba: chrome.tabs.Tab }) {
         Baixar tudo ao clicar na extensão
       </label>
     </div>
-  );
-}
-
-// Com o app fechado, cada aula que toca já vai sozinha (background.js); aqui só se liga e desliga.
-function AutoBaixar() {
-  const [ligado, setLigado] = useState(true);
-  useEffect(() => {
-    void chrome.storage.local.get('baixarSozinho').then((r) => setLigado(r.baixarSozinho !== false));
-  }, []);
-  return (
-    <label className="video modo">
-      <input
-        type="checkbox"
-        checked={ligado}
-        onChange={(e) => {
-          setLigado(e.target.checked);
-          void chrome.storage.local.set({ baixarSozinho: e.target.checked });
-        }}
-      />
-      Baixar sozinho cada vídeo que tocar, enquanto o app está fechado
-    </label>
   );
 }
 
