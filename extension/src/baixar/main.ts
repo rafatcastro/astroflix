@@ -3,7 +3,7 @@
 // (e decifrado, no AES-128) e tudo é juntado num arquivo só, entregue ao
 // gerenciador de downloads do Chrome em Downloads/Astroflix. Fica numa aba, e não
 // no popup, porque o popup fecha ao perder o foco.
-import { nomeDoArquivo, registrarDownload, tipoDaMidia } from '../popup/baixar';
+import { nomeDoArquivo, prepararAcesso, registrarDownload, tipoDaMidia } from '../popup/baixar';
 import './baixar.css';
 
 interface Pedido {
@@ -44,6 +44,7 @@ let auth: string | null = null;
 
 async function pedir(url: string, faixa?: Pedaco['faixa']): Promise<Response> {
   let ultimo: unknown;
+  await acesso(url);
   for (let i = 0; i < TENTATIVAS; i++) {
     try {
       const h: Record<string, string> = {};
@@ -226,38 +227,25 @@ async function entregar(partes: Blob[], tipo: string, nome: string): Promise<voi
   URL.revokeObjectURL(url);
 }
 
-/**
- * A página do curso costuma exigir o Referer e o Origin dela; o fetch não deixa
- * pôr esses cabeçalhos, então uma regra de sessão os põe nos pedidos desta aba.
- */
-async function cabecalhosDaPagina(pedido: Pedido): Promise<() => Promise<void>> {
-  const aba = await chrome.tabs.getCurrent();
-  if (!aba?.id) return async () => {};
-  const valor = (n: string) => pedido.cabecalhos.find((h) => h.nome.toLowerCase() === n)?.valor;
-  const referer = valor('referer') ?? pedido.pagina ?? undefined;
-  const origem = valor('origin') ?? (referer ? new URL(referer).origin : undefined);
-  const set = [
-    ...(referer ? [{ header: 'referer', operation: 'set' as chrome.declarativeNetRequest.HeaderOperation, value: referer }] : []),
-    ...(origem ? [{ header: 'origin', operation: 'set' as chrome.declarativeNetRequest.HeaderOperation, value: origem }] : []),
-  ];
-  if (!set.length) return async () => {};
-  const id = aba.id;
+// Os hosts que já têm a regra de Cookie/Referer/Origin desta aba (os pedaços podem
+// vir de outro host que a lista): cada um ganha a dele antes do primeiro pedido.
+const regras = new Map<string, Promise<number | null>>();
+let pedidoAtual: Pedido | null = null;
+let estaAba = -1;
+
+function acesso(url: string): Promise<number | null> {
+  let host = '';
   try {
-    await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [id],
-      addRules: [
-        {
-          id,
-          priority: 1,
-          action: { type: 'modifyHeaders' as chrome.declarativeNetRequest.RuleActionType, requestHeaders: set },
-          condition: { tabIds: [id], resourceTypes: ['xmlhttprequest' as chrome.declarativeNetRequest.ResourceType] },
-        },
-      ],
-    });
-  } catch {
-    /* sem a regra, tenta assim mesmo */
-  }
-  return () => chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [id] }).catch(() => {});
+    host = new URL(url).hostname;
+  } catch {}
+  if (!pedidoAtual || !host || estaAba < 0) return Promise.resolve(null);
+  if (!regras.has(host)) regras.set(host, prepararAcesso(url, pedidoAtual.pagina, pedidoAtual.cabecalhos, estaAba));
+  return regras.get(host)!;
+}
+
+async function soltarRegras() {
+  const ids = (await Promise.all(regras.values())).filter((x): x is number => x != null);
+  if (ids.length) await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: ids }).catch(() => {});
 }
 
 async function principal() {
@@ -268,7 +256,8 @@ async function principal() {
   $('titulo').textContent = pedido.titulo;
   document.title = `Baixando ${pedido.titulo} · Astroflix`;
   auth = pedido.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null;
-  const soltar = await cabecalhosDaPagina(pedido);
+  pedidoAtual = pedido;
+  estaAba = (await chrome.tabs.getCurrent())?.id ?? -1;
   const sair = (e: BeforeUnloadEvent) => e.preventDefault();
   window.addEventListener('beforeunload', sair);
   try {
@@ -313,7 +302,7 @@ async function principal() {
     $('estado').classList.add('erro');
     $('nota').textContent = '';
   } finally {
-    await soltar();
+    await soltarRegras();
   }
 }
 

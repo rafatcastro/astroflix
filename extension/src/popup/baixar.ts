@@ -33,6 +33,92 @@ export function autorizacao(v: VideoVisto): string | null {
   return v.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null;
 }
 
+type Cabecalho = { nome: string; valor: string };
+type Op = chrome.declarativeNetRequest.HeaderOperation;
+
+const registravel = (host: string) => host.split('.').slice(-2).join('.');
+
+/**
+ * O Cookie para pedir `url` como a página pede: o que o player mandou (capturado
+ * pelo webRequest) com os valores de agora do navegador por cima, mais os da
+ * página se ela é do mesmo site (o cookie de sessão que um CDN do próprio site
+ * confere). Cookie de outro site nunca vai junto.
+ */
+async function cookieDe(url: string, pagina: string | null, capturado?: string): Promise<string | null> {
+  const todos = new Map<string, string>();
+  for (const par of (capturado ?? '').split(/;\s*/)) {
+    const i = par.indexOf('=');
+    if (i > 0) todos.set(par.slice(0, i), par.slice(i + 1));
+  }
+  const doNavegador = async (u: string) => (await chrome.cookies.getAll({ url: u }).catch(() => [])) as chrome.cookies.Cookie[];
+  for (const c of await doNavegador(url)) todos.set(c.name, c.value);
+  try {
+    if (pagina && registravel(new URL(pagina).hostname) === registravel(new URL(url).hostname))
+      for (const c of await doNavegador(pagina)) if (!todos.has(c.name)) todos.set(c.name, c.value);
+  } catch {
+    /* endereço inválido: só os do próprio host */
+  }
+  return todos.size ? [...todos].map(([n, v]) => `${n}=${v}`).join('; ') : null;
+}
+
+function idDaRegra(chave: string): number {
+  let h = 7;
+  for (const c of chave) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return (Math.abs(h) % 900_000_000) + 1_000_000;
+}
+
+/**
+ * Faz os pedidos da extensão a este host irem como os da página: Cookie, Referer e
+ * Origin dela. O fetch e o downloads.download não podem pôr esses cabeçalhos (o
+ * navegador os proíbe), então uma regra de sessão do declarativeNetRequest os põe,
+ * presa ao host do arquivo e só aos pedidos da extensão: `tabId` -1 são os do
+ * background e do gerenciador de downloads; a aba do HLS passa o id dela. Devolve o
+ * id da regra (null se não houve o que pôr).
+ */
+export async function prepararAcesso(url: string, pagina: string | null, cabecalhos: Cabecalho[] = [], tabId = -1): Promise<number | null> {
+  let host: string;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return null;
+  }
+  const valor = (n: string) => cabecalhos.find((h) => h.nome.toLowerCase() === n)?.valor;
+  const referer = valor('referer') ?? pagina ?? undefined;
+  let origem = valor('origin');
+  try {
+    origem ??= referer ? new URL(referer).origin : undefined;
+  } catch {}
+  const cookie = await cookieDe(url, pagina, valor('cookie'));
+  const set = (
+    [
+      ['cookie', cookie],
+      ['referer', referer],
+      ['origin', origem],
+    ] as const
+  )
+    .filter(([, v]) => v)
+    .map(([header, value]) => ({ header, operation: 'set' as Op, value: value as string }));
+  if (!set.length) return null;
+  const id = idDaRegra(`${host}|${tabId}`);
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [id],
+      addRules: [
+        {
+          id,
+          priority: 2,
+          action: { type: 'modifyHeaders' as chrome.declarativeNetRequest.RuleActionType, requestHeaders: set },
+          condition: { requestDomains: [host], tabIds: [tabId] },
+        },
+      ],
+    });
+    return id;
+  } catch (e) {
+    console.warn('[Astroflix] sem a regra de cabeçalhos:', (e as Error).message);
+    return null;
+  }
+}
+
 // As caixas com que um MP4 (ou um pedaço de fMP4) pode começar.
 const CAIXAS_MP4 = new Set(['ftyp', 'styp', 'moof', 'sidx', 'emsg', 'prft', 'moov', 'mdat', 'free', 'skip', 'wide']);
 
@@ -148,6 +234,7 @@ export async function baixarDireto(v: VideoVisto, titulo: string, pasta = PASTA)
     await chrome.tabs.create({ url: chrome.runtime.getURL(`src/baixar/index.html?id=${id}`), active: false });
     return `Baixando na maior qualidade numa aba do Astroflix ao lado. Vai para Downloads/${PASTA}.`;
   }
+  await prepararAcesso(v.url, v.pagina, v.cabecalhos);
   // A extensão sai do que o arquivo é, não do endereço: um .mp4 que na verdade é
   // outra coisa não chega ao disco.
   const comeco = await comecoDoArquivo(v.url, autorizacao(v));

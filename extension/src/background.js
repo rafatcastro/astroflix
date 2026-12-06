@@ -3,7 +3,7 @@
 // navegador o pediu: o Astroflix baixa com eles, como se fosse este navegador,
 // já logado no site.
 
-import { baixarConferido, baixarDireto, conferir, nomeLimpo, PASTA, vigiarDownloads } from './popup/baixar';
+import { baixarConferido, baixarDireto, conferir, nomeLimpo, PASTA, prepararAcesso, vigiarDownloads } from './popup/baixar';
 
 // Com a barra no fim também ("…_preview.mp4/?verify=…": há site que serve assim).
 const MIDIA = /\.(m3u8|mpd|mp4|m4v|webm|mov)\/?(\?|#|$)/i;
@@ -724,7 +724,7 @@ async function baixarTudo(idPedido) {
   for (const it of daPagina) if (!porUrl.has(caminhoDe(it.url))) porUrl.set(caminhoDe(it.url), { ...it, auth: null });
   for (const v of [...mp4Vistos].sort((a, b) => a.quando - b.quando)) {
     const c = caminhoDe(v.url);
-    porUrl.set(c, { url: v.url, grupo: 'video', nome: porUrl.get(c)?.nome ?? '', auth: v.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null });
+    porUrl.set(c, { url: v.url, grupo: 'video', nome: porUrl.get(c)?.nome ?? '', cabecalhos: v.cabecalhos, auth: v.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null });
   }
   const arquivos = [...porUrl.values()].slice(0, MAX_TUDO);
 
@@ -761,6 +761,8 @@ async function baixarTudo(idPedido) {
   const fila = novos.map((a) => ({ ...a, n: numero() }));
   const trabalhador = async () => {
     for (let a = fila.shift(); a; a = fila.shift()) {
+      // Cookie e Referer da página para a conferência e o download (site que só serve logado ou só para a própria página).
+      await prepararAcesso(a.url, aba.url, a.cabecalhos ?? []);
       const tipo = await conferir(a.url, a.auth);
       if (!tipo) recusados++;
       else if (await baixarConferido(a.url, `${a.n} - ${nomeDaMidia(a) || tipo.grupo}`, tipo.ext, pasta, a.auth)) {
@@ -819,6 +821,8 @@ async function baixarUm(tabId, m) {
     }
   }
   if (!/^https?:/.test(url)) return { ok: false, erro: 'Esta mídia não tem endereço para baixar.' };
+  const visto = vistos.filter((v) => caminhoDe(v.url) === caminhoDe(url)).pop();
+  await prepararAcesso(url, aba.url, visto?.cabecalhos ?? []);
   const tipo = await conferir(url, auth);
   if (!tipo) return { ok: false, erro: 'Não salvei por segurança: o endereço não devolveu uma mídia.' };
   const ok = await baixarConferido(url, nomeDaMidia({ url, nome: m.nome }) || tipo.grupo, tipo.ext, pasta, auth);
