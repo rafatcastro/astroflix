@@ -13,7 +13,7 @@ import MapearCurso from '../components/MapearCurso';
 import ModelarPorTexto, { type Proposta } from '../components/ModelarPorTexto';
 import AulasNovas from '../components/AulasNovas';
 import LessonGrid from '../components/LessonGrid';
-import { arvoreDoCurso, buscarNaArvore, type No } from '../lib/arvore';
+import { arvoreDoCurso, buscarNaArvore, caminhoDaAula, type No } from '../lib/arvore';
 import { CampoBusca } from '../components/CampoBusca';
 import { KIND_LABEL } from '../components/MaterialsSection';
 import { VisualizadorArquivo, tipoDeVisualizacao, type Visualizado } from '../components/VisualizadorArquivo';
@@ -53,10 +53,10 @@ export default function Course() {
   const navigate = useNavigate();
   const [view, setView] = useState<'list' | 'grid'>(() => getPref<'list' | 'grid'>('course.view', 'list'));
   const [gridSize, setGridSize] = useState<number>(() => getPref<number>('course.gridSize', 200));
-  // Pastas recolhidas, por curso (caminho da pasta); lembrado entre aberturas.
-  const [recolhidos, setRecolhidos] = useState<Record<string, string[]>>(() =>
-    getPref<Record<string, string[]>>('course.collapsed', {}),
-  );
+  // Pastas abertas, por curso (caminho da pasta). Ao abrir o curso, só o caminho da aula
+  // onde a pessoa parou fica aberto (o resto recolhido): lembrar o que ela abriu da última
+  // vez deixava o curso todo expandido. Vale enquanto a página está aberta.
+  const [abertos, setAbertos] = useState<Record<string, string[]>>({});
   const qc = useQueryClient();
   const [rootIssue, setRootIssue] = useState(false);
   const [visualizado, setVisualizado] = useState<Visualizado>(null);
@@ -179,16 +179,12 @@ export default function Course() {
   const cont = pickContinue(allLessons);
   const pct = percent(data.completedLessons, data.totalLessons);
   const onToggle = (lid: string, completed: boolean) => setComplete.mutate({ id: lid, completed });
-  const recolhidosDoCurso = recolhidos[id] ?? [];
+  const abertosDoCurso = abertos[id] ?? (cont ? caminhoDaAula(arvoreDoCurso(data), cont.id) : []);
   const alternarModulo = (nome: string) => {
-    const lista = recolhidosDoCurso.includes(nome)
-      ? recolhidosDoCurso.filter((n) => n !== nome)
-      : [...recolhidosDoCurso, nome];
-    const novo = { ...recolhidos };
-    if (lista.length) novo[id] = lista;
-    else delete novo[id];
-    setRecolhidos(novo);
-    setPref('course.collapsed', novo);
+    const lista = abertosDoCurso.includes(nome)
+      ? abertosDoCurso.filter((n) => n !== nome)
+      : [...abertosDoCurso, nome];
+    setAbertos({ ...abertos, [id]: lista });
   };
   const chooseView = (v: 'list' | 'grid') => {
     setView(v);
@@ -367,7 +363,7 @@ export default function Course() {
         continue;
       }
       fecharSoltas();
-      const recolhido = recolhidosDoCurso.includes(no.chave);
+      const recolhido = !abertosDoCurso.includes(no.chave);
       const concluidas = no.aulas.filter((l) => l.completed).length;
       const moduloFeito = moduloConcluido(no.aulas);
       const id = `pasta-${no.chave}`;
