@@ -9,6 +9,7 @@ import { caminhoDaCategoria, ultimaCategoria } from '../components/CabecalhoCate
 import { AvisoAnki, CartaoFlashcard, FormFlashcard } from '../components/Flashcards';
 import { useFlashcards, useMudarFlashcards } from '../api/hooks';
 import { WidgetPomodoro } from '../components/Pomodoro';
+import { useFoco } from '../lib/foco';
 
 // Leitor de PDF: as páginas em rolagem contínua, cada uma desenhada só quando
 // chega perto da tela (um livro de mil páginas não pode virar mil canvas), e a
@@ -50,7 +51,9 @@ export default function LeitorPdf() {
       /* modo privado */
     }
   }, [painel]);
-  const voltar = caminhoDaCategoria(d?.categoriaId ?? (d ? null : ultimaCategoria()), 'pdfs');
+  // No modo foco, voltar leva à tela do foco, não à estante da categoria.
+  const foco = useFoco();
+  const voltar = foco.ativo ? '/' : caminhoDaCategoria(d?.categoriaId ?? (d ? null : ultimaCategoria()), 'pdfs');
 
   // Abre o arquivo (uma vez por PDF).
   const disponivel = d?.disponivel;
@@ -203,7 +206,7 @@ export default function LeitorPdf() {
     <div className="flex h-dvh flex-col bg-neutral-950">
       <WidgetPomodoro variante="flutuante" />
       <header className="flex shrink-0 items-center gap-2 border-b border-neutral-800 px-3 py-2">
-        <Link to={voltar} aria-label="Voltar para os PDFs" title="Voltar (Esc)" className={botao}>
+        <Link to={voltar} aria-label={foco.ativo ? 'Voltar ao foco' : 'Voltar para os PDFs'} title="Voltar (Esc)" className={botao}>
           <ArrowLeft size={18} />
         </Link>
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium text-neutral-100" title={d?.titulo}>

@@ -12,6 +12,7 @@ import DescricaoDaAula from '../components/DescricaoDaAula';
 import EndOfLessonCountdown from '../components/EndOfLessonCountdown';
 import HelpLink from '../components/HelpLink';
 import { ATALHOS } from '../help/content';
+import { useFoco } from '../lib/foco';
 import { ArrowLeft, Camera, SkipBack, SkipForward, Check, Repeat, HelpCircle, X, Expand, Cards } from '../components/icons';
 import FlashcardsPanel from '../components/FlashcardsPanel';
 import { BloqueioDaPausa, WidgetPomodoro } from '../components/Pomodoro';
@@ -61,6 +62,8 @@ const TOCA_AO_VIVO = typeof document !== 'undefined' && document.createElement('
 export default function Lesson() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
+  // No modo foco, voltar leva direto à tela do foco: o curso inteiro é o que o modo tira da frente.
+  const foco = useFoco();
   const qc = useQueryClient();
   // O painel de ajuda guarda seu estado na URL, então dá para lê-lo daqui e
   // suspender os atalhos do player enquanto ele estiver aberto — sem estado
@@ -454,7 +457,7 @@ export default function Lesson() {
         if (confirmCover) return setConfirmCover(false);
         if (lesson) {
           save();
-          navigate(`/course/${lesson.courseId}`);
+          navigate(foco.ativo ? '/' : `/course/${lesson.courseId}`);
         }
         return;
       }
@@ -504,7 +507,7 @@ export default function Lesson() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lesson, navigate, save, goTo, help, confirmCover, toggleFullscreen, ajudaAberta]);
+  }, [lesson, navigate, save, goTo, help, confirmCover, toggleFullscreen, ajudaAberta, foco.ativo]);
 
   // Os gestos de toque moram AQUI, por coordenada, e não em camadas sobre o
   // vídeo: qualquer elemento cobrindo o <video> impedia o Chrome Android de
@@ -876,9 +879,9 @@ export default function Lesson() {
             <button
               type="button"
               className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-neutral-800 px-4 text-neutral-200 transition-colors motion-reduce:transition-none hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              onClick={() => navigate(`/course/${lesson.courseId}`)}
+              onClick={() => navigate(foco.ativo ? '/' : `/course/${lesson.courseId}`)}
             >
-              <ArrowLeft size={18} /> Voltar ao curso
+              <ArrowLeft size={18} /> {foco.ativo ? 'Voltar ao foco' : 'Voltar ao curso'}
             </button>
           </div>
         </div>
@@ -959,9 +962,9 @@ export default function Lesson() {
             <button
               type="button"
               className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-neutral-800 px-4 text-neutral-200 transition-colors motion-reduce:transition-none hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-              onClick={() => navigate(`/course/${lesson.courseId}`)}
+              onClick={() => navigate(foco.ativo ? '/' : `/course/${lesson.courseId}`)}
             >
-              <ArrowLeft size={18} /> Voltar ao curso
+              <ArrowLeft size={18} /> {foco.ativo ? 'Voltar ao foco' : 'Voltar ao curso'}
             </button>
             <HelpLink topico="video-nao-toca" className="text-sm text-neutral-400 hover:text-neutral-200">
               Entenda o que aconteceu
@@ -985,7 +988,7 @@ export default function Lesson() {
           className="flex items-center gap-3 px-4 pb-3 text-sm"
           style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
         >
-          <IconButton label="Voltar ao curso (Esc)" onClick={() => navigate(`/course/${lesson.courseId}`)}>
+          <IconButton label={foco.ativo ? 'Voltar ao foco (Esc)' : 'Voltar ao curso (Esc)'} onClick={() => navigate(foco.ativo ? '/' : `/course/${lesson.courseId}`)}>
             <ArrowLeft />
           </IconButton>
           <span className="min-w-0 flex-1 truncate text-neutral-400">{lesson.courseTitle}</span>
