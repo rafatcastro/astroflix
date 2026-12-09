@@ -4,7 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cliqueFora } from '../lib/desktop';
 import { api, type Collection } from '../api/client';
 import { useCollections } from '../api/hooks';
-import { CONFIG_PADRAO, lerConfig, salvarConfig, usePomodoro, type ConfigPomodoro } from '../lib/pomodoro';
+import { CONFIG_PADRAO, formatarDuracao, lerConfig, salvarConfig, usePomodoro, type ConfigPomodoro } from '../lib/pomodoro';
+import { mudarFoco, useFoco } from '../lib/foco';
+import { mudarMetas, useMetas } from '../lib/metas';
 import { getPref, setPref } from '../lib/prefs';
 import { aplicarTema, temaSalvo, type Tema } from '../lib/tema';
 import { formatBytes } from '../lib/format';
@@ -93,6 +95,62 @@ function LinhaPomodoro() {
           ))}
         </div>
       )}
+    </Linha>
+  );
+}
+
+// Modo foco: o menu principal vira o curso e o PDF escolhidos (escolhe-se lá, em "Pular curso").
+function LinhaFoco() {
+  const foco = useFoco();
+  return (
+    <Linha
+      nome="Modo foco"
+      estado={<span className="text-neutral-400">{foco.ativo ? 'O menu principal mostra só um curso e um PDF' : 'Desligado'}</span>}
+      acoes={<Interruptor ligado={foco.ativo} onMudar={(v) => mudarFoco({ ativo: v })} rotulo="Usar modo foco" />}
+    />
+  );
+}
+
+// Metas em minutos de aula assistida. Vazio ou 0 = sem meta.
+function LinhaMetas() {
+  const metas = useMetas();
+  const campos = [
+    { chave: 'diariaMin', rotulo: 'Por dia (minutos)' },
+    { chave: 'semanalMin', rotulo: 'Por semana (minutos)' },
+  ] as const;
+  const ativa = !!metas.diariaMin || !!metas.semanalMin;
+  return (
+    <Linha
+      nome="Metas"
+      estado={
+        <span className="text-neutral-400">
+          {ativa
+            ? [metas.diariaMin && `${formatarDuracao(metas.diariaMin * 60)} por dia`, metas.semanalMin && `${formatarDuracao(metas.semanalMin * 60)} por semana`]
+                .filter(Boolean)
+                .join(' · ')
+            : 'Sem meta de tempo de aula'}
+        </span>
+      }
+    >
+      <div className="grid gap-2 sm:grid-cols-2">
+        {campos.map((c) => (
+          <label key={c.chave} className="flex flex-col gap-1.5 rounded-lg bg-neutral-950/40 px-3 py-2.5 text-neutral-300">
+            {c.rotulo}
+            <TextField
+              type="number"
+              min={0}
+              max={c.chave === 'diariaMin' ? 1440 : 10080}
+              placeholder="Sem meta"
+              value={metas[c.chave] ?? ''}
+              onChange={(e) => {
+                const v = Math.round(Number(e.target.value));
+                mudarMetas({ [c.chave]: Number.isFinite(v) && v > 0 ? Math.min(c.chave === 'diariaMin' ? 1440 : 10080, v) : null });
+              }}
+              className="w-full"
+            />
+          </label>
+        ))}
+      </div>
     </Linha>
   );
 }
@@ -465,6 +523,8 @@ function Conexoes({ onNotice, children }: { onNotice: (m: string) => void; child
       <LinhaAnki />
       <LinhaObsidian />
       <LinhaPomodoro />
+      <LinhaMetas />
+      <LinhaFoco />
       <LinhaExtensao onNotice={onNotice} />
     </div>
   );

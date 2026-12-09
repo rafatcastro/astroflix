@@ -403,6 +403,11 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   nenhum dado e mostra só o lado que tem dado. Na pausa,
   a aula para e não toca (`BloqueioDaPausa`) até acabar ou ser pulada; o fim da pausa espera a
   pessoa começar o próximo foco.
+- **Modo foco e metas** (só na interface, localStorage desta máquina; `docs/specs/2026-12-09-modo-foco-e-metas-design.md`):
+  o switch "Modo foco" (Configurações → Conta, `lib/foco.ts`) troca o menu principal por `TelaFoco`
+  (`components/ModoFoco.tsx`): um curso e um PDF da estante, com "Pular curso"/"Trocar PDF"; sem escolha, o
+  assistido/lido por último, gravado como escolha. "Metas" (`lib/metas.ts`) são minutos de aula por dia e por
+  semana, sobre o `/api/estudo/resumo`; `ProgressoDasMetas` mostra as barras no menu e no foco.
 - `routes/revisao.ts`: a **lista de revisão** do menu principal (`PainelRevisao`, em
   `components/Revisao.tsx`, no fim do menu; `AlertaRevisao` no topo quando algo venceu). É **manual**: a pessoa
   marca "Revisar" na aula (`BotaoRevisar` no player, `OpcoesDeRevisao` no botão direito da aula) com um prazo:

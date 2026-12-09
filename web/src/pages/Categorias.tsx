@@ -14,6 +14,9 @@ import { ResultadosDaBusca } from '../components/BuscaGeral';
 import { ContinuarDeOnde } from '../components/ContinuarDeOnde';
 import { EstudoDeHoje, PainelEstudo } from '../components/Pomodoro';
 import { AlertaRevisao, PainelRevisao } from '../components/Revisao';
+import { ProgressoDasMetas } from '../components/Metas';
+import { TelaFoco } from '../components/ModoFoco';
+import { useFoco } from '../lib/foco';
 import { ChevronDown, Plus, Settings as SettingsIcon } from '../components/icons';
 
 // O menu principal: as categorias (Pós, Concurso, Inglês…), a última aberta
@@ -34,6 +37,7 @@ export default function Categorias() {
   const { data: cats, isLoading } = useCollections();
   const { data: cursos } = useCourses();
   const { data: docs } = useQuery({ queryKey: ['documentos', 'todos'], queryFn: () => api.listarDocumentos() });
+  const foco = useFoco();
   const [criando, setCriando] = useState(false);
   // "Nova categoria" abre um menu: criar do zero ou a partir de uma pasta do Drive,
   // que vira a categoria (com o nome dela) e cada subpasta, um curso, pelas pastas.
@@ -127,6 +131,24 @@ export default function Categorias() {
 
   const icone = 'grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-neutral-900 text-neutral-300 hover:bg-neutral-800';
 
+  // Modo foco: só o curso e o PDF escolhidos (e as metas). Categorias, busca e
+  // painéis voltam ao desligar.
+  if (foco.ativo)
+    return (
+      <div className="mx-auto max-w-5xl px-6 py-8">
+        <header className="mb-8 flex items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">Foco</h1>
+            <p className="mt-1 text-sm text-neutral-500">Um curso e um PDF por vez</p>
+          </div>
+          <Link to="/settings" aria-label="Configurações" className={icone}>
+            <SettingsIcon size={18} />
+          </Link>
+        </header>
+        <TelaFoco cursos={cursos ?? []} docs={docs ?? []} cats={cats ?? []} />
+      </div>
+    );
+
   return (
     <div className="mx-auto max-w-6xl px-6 py-8">
       <header className="mb-8 flex items-end justify-between gap-3">
@@ -164,6 +186,7 @@ export default function Categorias() {
       <>
       <AlertaRevisao />
       <ContinuarDeOnde cursos={cursos ?? []} cats={cats ?? []} />
+      <ProgressoDasMetas />
       <PainelEstudo />
 
       {isLoading && <p className="text-sm text-neutral-500">Carregando…</p>}
