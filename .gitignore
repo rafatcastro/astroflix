@@ -1,0 +1,58 @@
+# Dependências
+node_modules/
+
+# Builds
+dist/
+build/
+*.tsbuildinfo
+
+# Dados de runtime (SQLite + miniaturas + convertidos) — nunca versionar
+server/data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Ambiente / logs
+.env
+.env.local
+*.log
+
+# SO / editores
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Ferramentas locais do agente. Os artefatos de design ficam versionados em
+# docs/: product.md e design.md.
+.claude/settings.local.json
+.claude/skills/
+.impeccable/
+.playwright-mcp/
+
+# Gerado pelo build (scripts/gerar-bundled.mjs) — a interface em base64 e a
+# versão. Não versionar: é derivado de web/dist e do package.json.
+server/src/bundled.ts
+
+# Executável gerado por scripts/build-binario.mjs
+build/
+
+# Credenciais do app do Google criadas no console, até irem para o config.ts
+.google-oauth.local.json
+.telegram.local.json
+
+# App desktop: chave do atualizador (vai para os secrets da CI), sidecar e build do Rust.
+.tauri-signing.local.key
+.tauri-signing.local.key.pub
+desktop/src-tauri/binaries/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+.supabase.local.json
+
+research_notes/
+reports/
+
+# A extensão do Firefox (pnpm --filter extension build:firefox): gerada, e a pasta leva a chave do app.
+extension/dist-firefox/
+extension/astroflix-firefox.zip
