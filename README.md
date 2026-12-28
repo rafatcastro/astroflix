@@ -1,4 +1,4 @@
-# Astroflix
+# Astroflix!
 
 ## Building (macOS)
 
