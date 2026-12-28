@@ -53,7 +53,7 @@ seguidos.
 
 **Build depois de toda mudança:** ao terminar qualquer mudança de código, rode **`pnpm build`**
 (`scripts/build.mjs`, que gera o instalador desta máquina) e diga onde ficou o instalador
-(`desktop/src-tauri/target/release/bundle`). É assim que o dono atualiza o app na máquina dele, sem
+(`desktop/src-tauri/target/release/bundle`). No macOS ele também **instala sozinho**: fecha o Astroflix aberto, troca o `/Applications/Astroflix.app` e o reabre (`--sem-instalar` para só gerar). É assim que o dono atualiza o app na máquina dele, sem
 depender da release do CI, que pode estar parada (em 11/2026 o GitHub Actions travou por cobrança
 e cinco releases seguidas falharam sem ninguém notar). Se o build falhar, conserte antes de dar a
 tarefa por encerrada. O `pnpm build` dá ao build a versão da última release + 1

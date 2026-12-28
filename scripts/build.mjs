@@ -76,3 +76,29 @@ if (fs.existsSync(bundle)) {
 console.log(`\nAstroflix ${versao} pronto:`);
 for (const arquivo of instaladores) console.log(`  ${path.relative(raiz, arquivo)}`);
 if (instaladores.length === 0) console.log(`  ${path.relative(raiz, bundle)}`);
+
+// No Mac, o build já instala: o dono atualizava o app arrastando o .dmg a cada
+// build, e esquecer deixava rodando a versão velha. Fecha o app aberto (a fila de
+// downloads volta ao abrir), troca o /Applications/Astroflix.app e reabre se estava
+// aberto. `--sem-instalar` para só gerar o instalador.
+const app = path.join(bundle, 'macos', 'Astroflix.app');
+if (process.platform === 'darwin' && !process.argv.includes('--sem-instalar') && fs.existsSync(app)) {
+  const destino = '/Applications/Astroflix.app';
+  const rodando = () => spawnSync('pgrep', ['-f', `${destino}/Contents/MacOS/`], { stdio: 'ignore' }).status === 0;
+  const estavaAberto = rodando();
+  if (estavaAberto) {
+    console.log('\n▸ fechando o Astroflix aberto');
+    spawnSync('osascript', ['-e', 'quit app "Astroflix"'], { stdio: 'ignore' });
+    const limite = Date.now() + 15_000;
+    while (rodando() && Date.now() < limite) execFileSync('sleep', ['0.5']);
+    // Não fechou (janela presa, sidecar órfão): encerra à força.
+    if (rodando()) spawnSync('pkill', ['-f', `${destino}/Contents/MacOS/`], { stdio: 'ignore' });
+  }
+  console.log(`▸ instalando em ${destino}`);
+  fs.rmSync(destino, { recursive: true, force: true });
+  // ditto e não cp: preserva a assinatura, os links e os atributos do bundle.
+  execFileSync('ditto', [app, destino]);
+  spawnSync('xattr', ['-dr', 'com.apple.quarantine', destino], { stdio: 'ignore' });
+  if (estavaAberto) spawnSync('open', [destino], { stdio: 'ignore' });
+  console.log(`Astroflix ${versao} instalado${estavaAberto ? ' e reaberto' : ''}.`);
+}
