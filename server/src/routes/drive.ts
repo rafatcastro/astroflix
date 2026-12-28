@@ -32,12 +32,6 @@ function paginaCallback(ok: boolean): string {
 
 export async function driveRoutes(app: FastifyInstance, opts: { db: Db; drive: ServicosDrive }): Promise<void> {
   const { db, drive } = opts;
-  // Curso importado por link é baixado inteiro para a pasta de downloads, assim que
-  // a pasta termina de ser lida (12/2026, a pedido do dono: o curso fica no disco).
-  const ingestaoQueBaixa = (resourceKeys: string | null) => ({
-    ...drive.ingestao(resourceKeys),
-    depoisDeLer: (id: string) => drive.baixador.baixarCurso(id),
-  });
 
   app.post('/api/drive/courses', async (req, reply) => {
     const texto = (req.body as { link?: unknown } | undefined)?.link;
@@ -47,7 +41,7 @@ export async function driveRoutes(app: FastifyInstance, opts: { db: Db; drive: S
     try {
       const { id, existente } = await createCourseFromDrive(
         db,
-        ingestaoQueBaixa(link.resourceKey ? `${link.folderId}/${link.resourceKey}` : null),
+        drive.ingestao(link.resourceKey ? `${link.folderId}/${link.resourceKey}` : null),
         link,
         (texto as string).trim(),
       );
@@ -113,7 +107,7 @@ export async function driveRoutes(app: FastifyInstance, opts: { db: Db; drive: S
           try {
             const { id } = await createCourseFromDrive(
               db,
-              ingestaoQueBaixa(a.resourceKey ? `${a.id}/${a.resourceKey}` : link.resourceKey ? `${link.folderId}/${link.resourceKey}` : null),
+              drive.ingestao(a.resourceKey ? `${a.id}/${a.resourceKey}` : link.resourceKey ? `${link.folderId}/${link.resourceKey}` : null),
               { folderId: a.id, resourceKey: a.resourceKey },
               linkOriginal,
             );

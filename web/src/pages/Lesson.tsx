@@ -564,8 +564,8 @@ export default function Lesson() {
     try {
       let v = await api.verifyPlayback(id);
       // Aula do Drive/Telegram ainda sem arquivo: o servidor só tem o flag, que
-      // dizia "toca". Se o <video> falhou mesmo assim (MPEG-TS com cara de .mp4),
-      // é formato: a aula espera o download, que converte sozinho.
+      // dizia "toca". Na aula remota só se chega aqui por erro de formato do <video>
+      // (MPEG-TS com cara de .mp4, onVideoError): a aula espera o download, que converte sozinho.
       if (v.playable && (v as { semArquivo?: boolean }).semArquivo) {
         v = { playable: false, reason: 'container', remuxable: false, semArquivo: true };
       }
@@ -619,20 +619,26 @@ export default function Lesson() {
           return;
         }
       } catch {
-        // cai no veredito de formato abaixo
+        // sem JSON: ou o vídeo chegou (formato, abaixo) ou a rede caiu
       }
       // É formato: da origem esta aula não toca. Só a que não toca vai para o
       // cache ao abrir, e esta o flag dizia tocável (HEVC, TS com cara de .mp4).
-      // Só com o vídeo chegando e o player dizendo que não lê: uma queda de rede
-      // marcaria a aula como "não toca" e a baixaria inteira à toa. Foto nunca.
+      // Só com o vídeo chegando e o player dizendo que não lê. Até 12/2026 qualquer
+      // falha (rede inclusive) chegava ao veredito, que punha a aula no ao vivo, sem
+      // barra nem velocidade: com o curso inteiro baixando junto, toda aula do Drive
+      // engasgava e virava transmissão. Foto nunca.
       if (chegou && !ehFoto && (codigo === 3 || codigo === 4)) {
         try {
           await api.prepararAula(id);
         } catch {
           // maior que o cache, ou sem conexão: o veredito abaixo explica
         }
+        if (!verdict) void verifyPlayback();
+        return;
       }
-      if (!verdict) void verifyPlayback();
+      // Rede: o player continua o normal, com o "Tentar de novo".
+      const texto = ehTelegram ? mensagemErroTelegram('sem-conexao') : mensagemErroDrive('sem-conexao');
+      if (mountedRef.current) setDriveErro({ erro: 'sem-conexao', texto });
     })();
   }, [ehRemoto, ehTelegram, ehFoto, id, verdict, verifyPlayback, aoVivo]);
 

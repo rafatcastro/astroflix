@@ -26,11 +26,13 @@ export async function lessonsRoutes(app: FastifyInstance, opts: { db: Db; config
       WHERE l.id = ?
     `).get(id) as any;
     if (!r) { reply.code(404); return { error: 'not_found' }; }
-    // Abrir a aula que não toca na janela a baixa para o cache, antes de qualquer outro download (ver baixar.ts).
-    // Com o player que toca o ao vivo (?aoVivo=1), ela toca enquanto é lida: baixar
-    // tudo junto só disputaria a rede com ela.
+    // Abrir a aula adianta as próximas para o cache e, se ela não toca na janela, baixa
+    // a própria antes de tudo (ver baixar.ts). Com o player que toca o ao vivo
+    // (?aoVivo=1), a aberta toca enquanto é lida e baixá-la junto só disputaria a rede,
+    // então só ela fica de fora. Até 12/2026 o ao vivo pulava o pedido inteiro, e no
+    // Mac (o WebKit sempre pede o ao vivo) nenhuma aula seguinte ia para o cache.
     const aoVivo = (req.query as { aoVivo?: string }).aoVivo === '1' && hasFfmpeg();
-    if ((r.course_source === 'drive' || r.course_source === 'telegram') && !aoVivo) drive?.baixador.pedirAula(id);
+    if (r.course_source === 'drive' || r.course_source === 'telegram') drive?.baixador.pedirAula(id, { semAberta: aoVivo });
 
     const prev = db.prepare('SELECT id FROM lessons WHERE course_id=? AND order_index<? ORDER BY order_index DESC LIMIT 1').get(r.course_id, r.order_index) as any;
     const next = db.prepare('SELECT id FROM lessons WHERE course_id=? AND order_index>? ORDER BY order_index ASC LIMIT 1').get(r.course_id, r.order_index) as any;

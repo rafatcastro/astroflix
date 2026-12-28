@@ -190,7 +190,7 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   (`OrganizarDrive.tsx`, `drive/espelho.ts`, `/api/drive/previa`): a árvore de pastas é lida em segundo
   plano, a pessoa marca o que é curso, renomeia, deixa pastas de fora e escolhe a categoria. A sugestão
   desce até a pasta cujas subpastas parecem módulos ("01-…", "Módulo…", `PARECE_MODULO`) e sugere como
-  categoria a pasta de tema (o primeiro nível abaixo da escolhida), criando a que não existe. **"Nova categoria"** (menu principal) abre direto o `DialogoCategoria` (nome e emoji); o "Do Google Drive" saiu da interface em 12/2026 (`POST /api/drive/categoria` ficou: a pasta vira a categoria e cada subpasta direta, um curso). **Importar por link baixa o curso inteiro**: o curso do Drive, quando a pasta termina de ser lida (`depoisDeLer` → `baixarCurso`), e o do Telegram, logo ao criar. Ao salvar, o app monta no Drive dela a **pasta espelho**
+  categoria a pasta de tema (o primeiro nível abaixo da escolhida), criando a que não existe. **"Nova categoria"** (menu principal) abre direto o `DialogoCategoria` (nome e emoji); o "Do Google Drive" saiu da interface em 12/2026 (`POST /api/drive/categoria` ficou: a pasta vira a categoria e cada subpasta direta, um curso). **Importar por link não baixa o curso** (Drive e Telegram): as aulas vêm pelo cache automático, adiantadas ao abrir e apagadas ao concluir; o "Baixar" é só manual (12/2026: o download do curso inteiro ao importar disputava a rede com o player e voltou-se ao cache; ao abrir, `retomar` tira uma vez os pedidos que ficaram, chave `downloads.semAutomatico`). Ao salvar, o app monta no Drive dela a **pasta espelho**
   `Astroflix/<Categoria>/<Curso>/<Módulo>/` com **atalhos** para os originais (escopo `drive.file`, que
   só alcança o que o app criou; os originais nunca são tocados) e cria um curso por pasta, lendo o
   espelho: o walk usa o nome do atalho e o id do alvo, então os nomes dados viram os módulos e o vídeo
@@ -437,7 +437,8 @@ SQLite. A SPA React conversa com ele por uma API JSON.
   áudio para AAC; HEVC marcado `hvc1`), em `DATA_DIR/ao-vivo/<aula>` (fora do cache, que varre o que não conhece;
   ficam as 3 mais recentes, uma lida por vez). O WebKit toca HLS nativo: o primeiro pedaço sai em ~6 s, contra baixar
   e converter o arquivo inteiro antes. O player (`TOCA_AO_VIVO`, `canPlayType` do HLS) pede a aula com `?aoVivo=1`,
-  que não dispara o download do cache. Enquanto a lista é `EVENT` a duração é infinita e só dá para pular até onde já
+  e a aberta não vai para o cache (as seguintes vão: `pedirAula(id, { semAberta })`). O ao vivo só entra com
+  `playable=0` ou com erro 3/4 do `<video>` (formato); queda de rede mostra "Tentar de novo" no player normal. Enquanto a lista é `EVENT` a duração é infinita e só dá para pular até onde já
   foi lido; ao fim vira a real. A posição salva além disso espera parada ("Voltando para onde você parou…", sem
   salvar progresso). Falhou (H.264 10-bit, sem ffmpeg) ou sem HLS (WebView2 no Windows): o caminho antigo, baixar e
   converter. Num módulo sem `.mp4` (curso todo em `.ts`), o visto verde do módulo conta todas as aulas (`moduloConcluido`).

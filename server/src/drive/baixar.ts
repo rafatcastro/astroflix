@@ -131,7 +131,7 @@ export interface EstadoDownload {
 
 export interface Baixador {
   /** A pessoa abriu esta aula: as próximas JANELA (e ela, se precisa de conversão) vão para o cache antes de tudo. */
-  pedirAula(lessonId: string): void;
+  pedirAula(lessonId: string, opcoes?: { semAberta?: boolean }): void;
   /** A aula foi concluída: sai do cache já, ou, se é a aberta, quando outra abrir. */
   aulaConcluida(lessonId: string): void;
   /** Tira do cache as concluídas (fora a aberta). */
@@ -182,6 +182,7 @@ export interface Baixador {
 const CHAVE_PENDENTES = 'downloads.pendentes';
 // Os pausados: voltam à lista ao abrir o app, ainda pausados (pausar não é desistir).
 const CHAVE_PAUSADOS = 'downloads.pausados';
+const CHAVE_SEM_AUTOMATICO = 'downloads.semAutomatico';
 
 // Falhas que passam sozinhas (rede, limite do Telegram, cota do Google): tenta de
 // novo depois de um tempo. As outras (sem espaço, sem acesso, sessão caiu)
@@ -614,7 +615,7 @@ export function criarBaixador(deps: {
   };
 
   const baixador: Baixador = {
-    pedirAula(lessonId) {
+    pedirAula(lessonId, opcoes) {
       const aula = db
         .prepare("SELECT l.course_id, l.order_index FROM lessons l JOIN courses c ON c.id = l.course_id WHERE l.id=? AND c.source IN ('drive','telegram')")
         .get(lessonId) as { course_id: string; order_index: number } | undefined;
@@ -631,10 +632,10 @@ export function criarBaixador(deps: {
         .prepare(
           `SELECT l.id, l.rel_path, l.remote_id, l.size_bytes FROM lessons l LEFT JOIN progress p ON p.lesson_id = l.id
            WHERE l.course_id=? AND l.missing=0 AND l.remote_id IS NOT NULL
-             AND ((l.id = ? AND l.playable=0) OR (l.order_index > ? AND COALESCE(p.completed, 0) = 0))
+             AND ((l.id = ? AND l.playable=0 AND ?=0) OR (l.order_index > ? AND COALESCE(p.completed, 0) = 0))
            ORDER BY (l.id = ?) DESC, l.order_index LIMIT ?`,
         )
-        .all(aula.course_id, lessonId, aula.order_index, lessonId, JANELA + 1) as Linha[];
+        .all(aula.course_id, lessonId, opcoes?.semAberta ? 1 : 0, aula.order_index, lessonId, JANELA + 1) as Linha[];
       // Para o cache; a já baixada ("Baixar") ou já no cache não vai de novo.
       janela = linhas
         .map((l) => itemDe('aula', aula.course_id, l, 'cache'))
@@ -785,6 +786,14 @@ export function criarBaixador(deps: {
       pararReligar(courseId);
     },
     retomar() {
+      // Até 12/2026 importar do Drive ou do Telegram baixava o curso inteiro sozinho; o
+      // dono voltou ao cache automático. Uma vez, a fila desses pedidos automáticos sai
+      // (a fila não guarda quem pediu, então um "Baixar" manual pela metade sai junto:
+      // pedir de novo continua do `.part`). Os pausados ficam: foram escolha da pessoa.
+      if (!db.prepare('SELECT 1 FROM settings WHERE key=?').get(CHAVE_SEM_AUTOMATICO)) {
+        gravarPendentes([]);
+        db.prepare("INSERT INTO settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO NOTHING").run(CHAVE_SEM_AUTOMATICO);
+      }
       for (const id of lerPendentes()) baixador.baixarCurso(id);
       // Os pausados voltam à lista como estavam, com o quanto já foi baixado.
       for (const id of lerPausados()) {

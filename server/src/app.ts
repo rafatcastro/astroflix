@@ -190,7 +190,7 @@ export function buildApp(
   app.register(swRoutes);
   app.register(backupRoutes, { db, config });
   app.register(driveRoutes, { db, drive });
-  app.register(telegramRoutes, { db, config, telegram, baixarCurso: (id) => drive.baixador.baixarCurso(id) });
+  app.register(telegramRoutes, { db, config, telegram });
   app.register(flashcardsRoutes, { db, anki });
   app.register(contaRoutes, { conta, sinc });
   app.register(documentosRoutes, { db, config, drive });

@@ -9,17 +9,14 @@ import { createCourseFromTelegram } from '../scan/scan-telegram';
 
 export async function telegramRoutes(
   app: FastifyInstance,
-  opts: { db: Db; config: AppConfig; telegram: ServicosTelegram; baixarCurso?: (courseId: string) => void },
+  opts: { db: Db; config: AppConfig; telegram: ServicosTelegram },
 ): Promise<void> {
-  const { db, config, telegram, baixarCurso } = opts;
+  const { db, config, telegram } = opts;
 
   // Curso novo: a primeira visita abre o mapeamento (módulos, nomes, descrições).
   const criar = async (cliente: ClienteTelegram, grupo: GrupoTelegram, link: string) => {
     const r = await createCourseFromTelegram(db, { cliente, config }, grupo, link);
     if (!r.existente) db.prepare('UPDATE courses SET mapa_pendente=1 WHERE id=?').run(r.id);
-    // Importado por link: baixa o curso inteiro para a pasta de downloads. Mapear os
-    // módulos depois move o que já foi baixado (reorganizarBaixados).
-    baixarCurso?.(r.id);
     return r;
   };
 
