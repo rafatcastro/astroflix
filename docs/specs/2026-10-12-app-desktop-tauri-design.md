@@ -4,11 +4,11 @@
 
 ## Problema
 
-Hoje o Learnflix roda pelo terminal (`npx learnflix` ou um instalador de uma linha) e abre no
+Hoje o Astroflix roda pelo terminal (`npx astroflix` ou um instalador de uma linha) e abre no
 navegador. Isso afasta quem não usa terminal. Também deixa o app sem janela própria, sem ícone no
 Dock ou na barra de tarefas e sem atualização automática.
 
-Objetivo: o Learnflix vira um **programa desktop** instalável (`.dmg`, `.msi`, `.AppImage`/`.deb`),
+Objetivo: o Astroflix vira um **programa desktop** instalável (`.dmg`, `.msi`, `.AppImage`/`.deb`),
 com janela própria e atualização automática. Ele **substitui** o `npx` e os instaladores de uma
 linha.
 
@@ -20,9 +20,9 @@ linha.
 | Servidor | O servidor Node atual, sem mudança de arquitetura, empacotado como **sidecar** (o executável Node SEA que `pnpm build:binario` já gera) |
 | Reescrever em Rust | Não. Seriam semanas de trabalho e risco de regressão para economizar ~100 MB |
 | Plataformas | macOS (Apple Silicon e Intel), Windows x64, Linux x64 — as mesmas das releases atuais |
-| Distribuição | Só o app desktop. Saem o `npx learnflix`, a publicação no npm, `install.sh`/`install.ps1` e o executável avulso |
+| Distribuição | Só o app desktop. Saem o `npx astroflix`, a publicação no npm, `install.sh`/`install.ps1` e o executável avulso |
 | Atualização | Automática, com `tauri-plugin-updater` e atualizações assinadas com chave do Tauri |
-| Dados | Os mesmos de hoje (`~/.learnflix`, `%LOCALAPPDATA%\Learnflix`): quem já usava não perde nada |
+| Dados | Os mesmos de hoje (`~/.astroflix`, `%LOCALAPPDATA%\Astroflix`): quem já usava não perde nada |
 | Login do Google | No **navegador do sistema**, porque o Google bloqueia OAuth em webview embutida (`disallowed_useragent`) |
 | Certificado pago (Apple/Microsoft) | Fora desta etapa. Os avisos de "desenvolvedor não identificado" e SmartScreen continuam, como hoje |
 
@@ -36,9 +36,9 @@ desktop/
     tauri.conf.json       # janela, sidecar, updater, bundle
     capabilities/         # permissões mínimas (shell sidecar, opener, updater)
     src/main.rs           # sobe o sidecar, lê a URL, carrega na janela
-    binaries/             # learnflix-server-<target-triple>[.exe], gerado no build, fora do git
+    binaries/             # astroflix-server-<target-triple>[.exe], gerado no build, fora do git
     icons/
-  carregando/index.html   # tela "Abrindo o Learnflix…" (frontendDist do Tauri)
+  carregando/index.html   # tela "Abrindo o Astroflix…" (frontendDist do Tauri)
 ```
 
 `desktop` entra no `pnpm-workspace.yaml`.
@@ -46,15 +46,15 @@ desktop/
 ### Sequência de abertura
 
 1. O Tauri mostra `carregando/index.html` na janela principal, com o fundo `#0a0a0a` do design e
-   o texto "Abrindo o Learnflix…".
-2. O `main.rs` sobe o sidecar `learnflix-server` com a variável `LEARNFLIX_DESKTOP=1`.
+   o texto "Abrindo o Astroflix…".
+2. O `main.rs` sobe o sidecar `astroflix-server` com a variável `ASTROFLIX_DESKTOP=1`.
 3. O servidor sobe como hoje (porta 7777, ou a seguinte se estiver ocupada). Em modo desktop:
    - **não** abre o navegador;
-   - escreve na saída padrão uma linha de máquina, `LEARNFLIX_URL=http://localhost:<porta>`,
+   - escreve na saída padrão uma linha de máquina, `ASTROFLIX_URL=http://localhost:<porta>`,
      além do banner humano.
 4. O `main.rs` lê a saída do sidecar até encontrar essa linha e navega a janela para a URL.
 5. Se o sidecar morrer ou não emitir a linha em 20 s, a janela mostra "Não foi possível abrir o
-   Learnflix", com o motivo (as últimas linhas da saída de erro) e um botão "Tentar de novo".
+   Astroflix", com o motivo (as últimas linhas da saída de erro) e um botão "Tentar de novo".
 
 A janela carrega a interface **pela mesma origem do servidor**. Por isso a `guarda.ts`, o CORS e
 os cookies não mudam.
@@ -90,7 +90,7 @@ os cookies não mudam.
 ### Atualização
 
 - `tauri-plugin-updater`, com o endpoint
-  `https://github.com/rafatcastro/learnflix-v2/releases/latest/download/latest.json`, gerado pelo
+  `https://github.com/rafatcastro/astroflix-v2/releases/latest/download/latest.json`, gerado pelo
   `tauri-action`.
 - Par de chaves gerado com `tauri signer generate`:
   - a pública vai em `tauri.conf.json`;
@@ -108,8 +108,8 @@ os cookies não mudam.
 - `pnpm desktop:build`:
   1. `pnpm build`;
   2. `pnpm build:binario`;
-  3. copia `build/learnflix[.exe]` para
-     `desktop/src-tauri/binaries/learnflix-server-<target-triple>[.exe]`, com o triple vindo de
+  3. copia `build/astroflix[.exe]` para
+     `desktop/src-tauri/binaries/astroflix-server-<target-triple>[.exe]`, com o triple vindo de
      `rustc -vV`;
   4. roda `tauri build`.
 - `pnpm desktop:dev`: o mesmo, com `tauri dev`. A interface vem do servidor, então o hot reload
@@ -134,7 +134,7 @@ os cookies não mudam.
 - README: "Como rodar" passa a ser "Baixe o instalador", com links da página de releases e a
   explicação dos avisos de sistema. "Desenvolvimento" ganha o pré-requisito do Rust e o
   `pnpm desktop:dev`.
-- `AGENTS.md`: `desktop/`, o modo `LEARNFLIX_DESKTOP` e o novo caminho de distribuição.
+- `AGENTS.md`: `desktop/`, o modo `ASTROFLIX_DESKTOP` e o novo caminho de distribuição.
 
 ## O que não muda
 
@@ -145,9 +145,9 @@ interface no navegador, segue como o modo de desenvolvimento do dia a dia.
 
 TDD no servidor:
 
-- `config.test.ts`: `LEARNFLIX_DESKTOP=1` desliga `openBrowser`, e `OPEN_BROWSER` explícito
+- `config.test.ts`: `ASTROFLIX_DESKTOP=1` desliga `openBrowser`, e `OPEN_BROWSER` explícito
   continua valendo.
-- `server/src/desktop.test.ts` (módulo novo `desktop.ts`, chamado pelo `index.ts`): em modo desktop, a linha `LEARNFLIX_URL=` sai
+- `server/src/desktop.test.ts` (módulo novo `desktop.ts`, chamado pelo `index.ts`): em modo desktop, a linha `ASTROFLIX_URL=` sai
   exatamente uma vez, com a porta real (inclusive depois de pular uma porta ocupada).
 - `media/ffmpeg.test.ts`: a função pura que monta o PATH acrescenta só os diretórios que
   existem, sem duplicar, para cada plataforma. A sonda de existência é injetada.
@@ -161,7 +161,7 @@ Checagem manual no macOS:
 - abrir o app pelo Finder;
 - assistir uma aula e conferir que a posição volta depois de fechar e abrir;
 - abrir duas vezes e ver a mesma janela vir para a frente;
-- fechar e confirmar que não sobra processo `learnflix-server`;
+- fechar e confirmar que não sobra processo `astroflix-server`;
 - adicionar uma pasta do Drive privada, com o login abrindo no navegador do sistema;
 - baixar um material;
 - testar o atualizador com uma versão de teste.

@@ -5,7 +5,7 @@
 ## Problema
 
 Muitos cursos circulam em grupos e canais do Telegram: os vídeos são postados em ordem, com PDFs no
-meio. Hoje, para assistir no Learnflix, é preciso baixar tudo à mão para uma pasta.
+meio. Hoje, para assistir no Astroflix, é preciso baixar tudo à mão para uma pasta.
 
 Objetivo: a pessoa cola o link do grupo, o app abre com a **conta Telegram dela** e o grupo vira um
 curso, com o vídeo transmitido na hora (seek incluso) e o progresso confiável de sempre.

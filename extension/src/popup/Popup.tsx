@@ -19,7 +19,6 @@ import {
   type Playlist,
   type VideoVisto,
 } from './app';
-import { PASTA } from './baixar';
 
 interface Mensagem {
   texto: string;
@@ -78,11 +77,11 @@ export function Popup() {
       <h1>Astroflix</h1>
       {tela === 'procurando' && (
         <section>
-          {/* App fechado: sem playlist. O clique já baixa tudo da página para
-              Downloads/Astroflix; as playlists só aparecem com o app aberto. */}
+          {/* App fechado: sem playlist. O clique já junta tudo da página num .zip;
+              as playlists só aparecem com o app aberto. */}
           {aba && <MidiasDaPagina aba={aba} />}
           <p className="aviso">
-            Astroflix fechado: tudo vai para Downloads/{PASTA}. Abra o app para mandar a uma playlist.{' '}
+            Astroflix fechado: as mídias da página vão num .zip. Abra o app para mandar a uma playlist.{' '}
             <button onClick={() => setTentativa((n) => n + 1)}>Conectar</button>
           </p>
         </section>
@@ -153,17 +152,20 @@ function ListaDeVideos({ aba, videos, marcado, setMarcado, semPagina }: {
 
 interface Tudo {
   ativo?: boolean;
-  pasta?: string;
+  /** baixando → salvar (o "Salvar como" aberto) → pronto, ou cancelado. */
+  fase?: 'baixando' | 'salvar' | 'pronto' | 'cancelado';
   total?: number;
   feitos?: number;
   recusados?: number;
-  repetidos?: number;
+  tamanho?: number;
+  zip?: string;
   erro?: string;
   pagina?: string;
 }
 
-// O clique na extensão já baixa tudo o que a página mostra (background.js). O que
-// já foi baixado nesta sessão não vai de novo, então reabrir o popup não duplica.
+// O clique na extensão já junta tudo o que a página mostra num .zip (background.js
+// monta a lista, src/zip/ baixa e pede onde salvar). Reabrir o popup na mesma página
+// não monta outro: só o botão, de propósito.
 function MidiasDaPagina({ aba }: { aba: chrome.tabs.Tab }) {
   const k = `tudo:${aba.id}`;
   const [ligado, setLigado] = useState(true);
@@ -179,7 +181,7 @@ function MidiasDaPagina({ aba }: { aba: chrome.tabs.Tab }) {
       const atual = (await chrome.storage.session.get(k))[k] as Tudo | undefined;
       setLigado(baixarTudoAoAbrir !== false);
       setTudo(atual ?? null);
-      if (baixarTudoAoAbrir !== false && !atual?.ativo) comecar();
+      if (baixarTudoAoAbrir !== false && !atual?.ativo && atual?.pagina !== aba.url) comecar();
     })();
     const mudou = (m: Record<string, chrome.storage.StorageChange>) => m[k] && setTudo(m[k].newValue as Tudo);
     chrome.storage.session.onChanged.addListener(mudou);
@@ -192,17 +194,20 @@ function MidiasDaPagina({ aba }: { aba: chrome.tabs.Tab }) {
     ? ''
     : t.erro
       ? `Não deu: ${t.erro}`
-      : t.ativo
-        ? `Baixando ${t.feitos ?? 0} de ${t.total ?? '…'} mídia(s)…`
-        : `${t.feitos ?? 0} mídia(s) baixada(s) em Downloads/${t.pasta ?? PASTA}.` +
-          (t.recusados ? ` ${t.recusados} recusada(s) (não eram mídia ou não responderam).` : '') +
-          (t.repetidos ? ` ${t.repetidos} já baixada(s) antes.` : '');
+      : t.fase === 'salvar'
+        ? `${t.feitos ?? 0} mídia(s) no .zip: escolha onde salvar.`
+        : t.ativo
+          ? `Juntando ${(t.feitos ?? 0) + (t.recusados ?? 0)} de ${t.total || '…'} mídia(s) num .zip (acompanhe na aba do Astroflix)…`
+          : t.fase === 'cancelado'
+            ? 'O .zip não foi salvo: use o botão "Salvar o .zip" na aba do Astroflix.'
+            : `${t.zip ?? 'O .zip'} salvo com ${t.feitos ?? 0} mídia(s).` +
+              (t.recusados ? ` ${t.recusados} ficaram de fora (não eram mídia ou não responderam).` : '');
 
   return (
     <div className="separado topo">
       <div className="linha">
         <button className="cheio" disabled={!!t?.ativo} onClick={comecar}>
-          {t?.ativo ? 'Baixando…' : 'Baixar todas as mídias da página'}
+          {t?.ativo ? 'Juntando…' : 'Baixar todas as mídias (.zip)'}
         </button>
       </div>
       <p className={`aviso ${t?.erro ? 'erro' : t && !t.ativo ? 'ok' : ''}`} role="status">
@@ -217,7 +222,7 @@ function MidiasDaPagina({ aba }: { aba: chrome.tabs.Tab }) {
             void chrome.storage.local.set({ baixarTudoAoAbrir: e.target.checked });
           }}
         />
-        Baixar tudo ao clicar na extensão
+        Juntar tudo num .zip ao clicar na extensão
       </label>
     </div>
   );

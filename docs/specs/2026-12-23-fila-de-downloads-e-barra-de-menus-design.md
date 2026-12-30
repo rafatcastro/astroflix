@@ -22,7 +22,7 @@ Dois motivos para parecer parado:
   de timeline), precisa de extensão assinada com App Group e não tem botão que mexa na fila. O item da
   barra de menus mostra o progresso ao vivo e leva o menu com as ações.
 - **O servidor alimenta o item, não a janela.** A janela escondida para (WebKit segura os timers); o
-  sidecar escreve `LEARNFLIX_DOWNLOADS=<json>` a cada mudança (verificada a cada 2 s) e lê as ações
+  sidecar escreve `ASTROFLIX_DOWNLOADS=<json>` a cada mudança (verificada a cada 2 s) e lê as ações
   pela entrada padrão. Os textos já vêm prontos do servidor (`resumo-downloads.ts`): o Rust só os mostra.
 - **O menu só é refeito quando os cursos ou as ações mudam**; o resto troca só o texto dos itens, para
   não fechar o menu que a pessoa está olhando.

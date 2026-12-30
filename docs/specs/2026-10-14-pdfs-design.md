@@ -46,7 +46,7 @@ Anotações e marcações, PDF do Drive/Telegram, busca no texto, miniaturas lat
   para o que ainda não tem. Dentro: abas **Cursos | PDFs | Questões**.
 - O que era a "categoria" do PDF (Livros, Questões…) passou a se chamar **tipo** e é o filtro da aba
   PDFs. O PDF ganhou `collection_id`.
-- **Questões**: os flashcards da categoria. Baralhos no Anki: `Learnflix::<categoria>` (gerais),
-  `Learnflix::<categoria>::Cursos::<curso>` e `Learnflix::<categoria>::PDFs::<PDF>`. Card de PDF
-  nasce no leitor (tecla C) com a página. Os cards já existentes em `Learnflix::Cursos::…` são
+- **Questões**: os flashcards da categoria. Baralhos no Anki: `Astroflix::<categoria>` (gerais),
+  `Astroflix::<categoria>::Cursos::<curso>` e `Astroflix::<categoria>::PDFs::<PDF>`. Card de PDF
+  nasce no leitor (tecla C) com a página. Os cards já existentes em `Astroflix::Cursos::…` são
   movidos (histórico de revisão junto) e o baralho antigo vazio é apagado.

@@ -8,7 +8,7 @@ import type { Fetch } from '../drive/tipos';
 // local, e requisição sem `Origin` (a do Node) passa pelo CORS do AnkiConnect.
 
 export const URL_ANKI = 'http://127.0.0.1:8765';
-export const MODELO = 'Learnflix';
+export const MODELO = 'Astroflix';
 export const CAMPOS = ['Frente', 'Verso', 'Origem'] as const;
 
 export type TipoFalhaAnki = 'fechado' | 'erro';
@@ -29,7 +29,7 @@ export interface NotaAnki {
 
 export interface ClienteAnki {
   versao(): Promise<number>;
-  /** Cria o tipo de nota "Learnflix" se ainda não existe. */
+  /** Cria o tipo de nota "Astroflix" se ainda não existe. */
   garantirModelo(): Promise<void>;
   garantirBaralho(nome: string): Promise<void>;
   adicionar(baralho: string, campos: Record<string, string>): Promise<number>;
@@ -112,7 +112,7 @@ export function criarClienteAnki(fetchFn: Fetch = fetch, url = URL_ANKI): Client
           deckName: baralho,
           modelName: MODELO,
           fields: campos,
-          tags: ['learnflix'],
+          tags: ['astroflix'],
           // Sem isso, um card com a frente repetida seria recusado e ficaria
           // pendente para sempre.
           options: { allowDuplicate: true },

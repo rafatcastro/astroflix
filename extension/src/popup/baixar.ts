@@ -7,6 +7,7 @@
 // verdade) e o vigia de downloads cancela e apaga o que o Chrome (Safe Browsing)
 // marcar como perigoso ou o que chegar com um tipo que não é vídeo nem áudio.
 import type { VideoVisto } from './app';
+import { semDownloads } from '../plataforma';
 
 export const PASTA = 'Astroflix';
 
@@ -187,8 +188,13 @@ const TIPO_PROIBIDO = /html|javascript|ecmascript|json|xml|svg|x-ms|x-apple|x-sh
  */
 export async function conferir(url: string, auth: string | null = null): Promise<{ ext: string; grupo: Grupo } | null> {
   const c = await comecoDoArquivo(url, auth);
-  if (!c || TIPO_PROIBIDO.test(c.tipo)) return null;
-  return tipoDoArquivo(c.bytes);
+  return c ? tipoConferido(c.bytes, c.tipo) : null;
+}
+
+/** O que o arquivo é, pelos primeiros bytes e pelo Content-Type; null = não é mídia. */
+export function tipoConferido(bytes: Uint8Array, contentType: string): { ext: string; grupo: Grupo } | null {
+  if (TIPO_PROIBIDO.test(contentType)) return null;
+  return tipoDoArquivo(bytes);
 }
 
 /** Os primeiros bytes do endereço, sem baixar o resto (o servidor pode ignorar o Range). */
@@ -221,6 +227,46 @@ async function comecoDoArquivo(url: string, auth: string | null): Promise<{ byte
 }
 
 /**
+ * Abre a aba da extensão que baixa o HLS. `fim` termina quando ela acaba: true se
+ * o arquivo foi entregue, false se deu erro ou a pessoa fechou a aba antes. A fila
+ * dos vídeos da página espera por ele para não abrir uma aba por vídeo de uma vez.
+ */
+export async function abrirAbaDoHls(
+  v: VideoVisto,
+  titulo: string,
+  pasta = PASTA,
+  perguntar = false,
+  // Safari: um arquivo só (não HLS), baixado pela aba porque lá não há chrome.downloads.
+  direto?: { ext: string },
+): Promise<{ fim: Promise<boolean>; existia?: boolean }> {
+  if (!perguntar && (await jaExiste(titulo, pasta))) return { fim: Promise.resolve(true), existia: true };
+  const id = crypto.randomUUID();
+  const k = `baixar:${id}`;
+  await chrome.storage.session.set({ [k]: { url: v.url, titulo, cabecalhos: v.cabecalhos, pagina: v.pagina, pasta, perguntar, direto } });
+  const aba = await chrome.tabs.create({ url: chrome.runtime.getURL(`src/baixar/index.html?id=${id}`), active: false });
+  const fim = new Promise<boolean>((resolver) => {
+    const soltar = (ok: boolean) => {
+      chrome.storage.onChanged.removeListener(mudou);
+      chrome.tabs.onRemoved.removeListener(fechou);
+      resolver(ok);
+    };
+    // A aba apaga o pedido ao terminar e marca `erro` nele ao falhar.
+    const mudou = (mudancas: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area !== 'session' || !(k in mudancas)) return;
+      const novo = mudancas[k].newValue as { erro?: string } | undefined;
+      if (!novo) soltar(true);
+      else if (novo.erro) soltar(false);
+    };
+    const fechou = (tabId: number) => {
+      if (tabId === aba.id) soltar(false);
+    };
+    chrome.storage.onChanged.addListener(mudou);
+    chrome.tabs.onRemoved.addListener(fechou);
+  });
+  return { fim };
+}
+
+/**
  * Começa o download e diz o que aconteceu. O .mp4 vai direto pelo gerenciador de
  * downloads do Chrome. O HLS (.m3u8) é uma lista de pedaços: quem baixa e junta é
  * uma aba da extensão (o popup fecha ao perder o foco), que no fim entrega o
@@ -228,10 +274,9 @@ async function comecoDoArquivo(url: string, auth: string | null): Promise<{ byte
  */
 export async function baixarDireto(v: VideoVisto, titulo: string, pasta = PASTA): Promise<string> {
   if (ehDash(v.url)) throw new Error('Este vídeo é DASH (.mpd), com áudio e vídeo separados: só o Astroflix consegue juntar. Abra o app para mandar a aula.');
+  if (await jaExiste(titulo, pasta)) return `Já está em Downloads/${pasta}: não baixei de novo.`;
   if (ehHls(v.url)) {
-    const id = crypto.randomUUID();
-    await chrome.storage.session.set({ [`baixar:${id}`]: { url: v.url, titulo, cabecalhos: v.cabecalhos, pagina: v.pagina, pasta } });
-    await chrome.tabs.create({ url: chrome.runtime.getURL(`src/baixar/index.html?id=${id}`), active: false });
+    await abrirAbaDoHls(v, titulo, pasta);
     return `Baixando na maior qualidade numa aba do Astroflix ao lado. Vai para Downloads/${PASTA}.`;
   }
   await prepararAcesso(v.url, v.pagina, v.cabecalhos);
@@ -244,6 +289,10 @@ export async function baixarDireto(v: VideoVisto, titulo: string, pasta = PASTA)
     if (!tipo || tipo === 'aac' || /html|javascript|json|xml|x-ms|x-apple|x-sh|zip|executable/i.test(comeco.tipo))
       throw new Error('Não baixei por segurança: o endereço não devolveu um vídeo.');
     ext = tipo === 'webm' ? 'webm' : tipo === 'ts' ? 'ts' : ext === 'm4v' ? 'm4v' : 'mp4';
+  }
+  if (semDownloads()) {
+    await abrirAbaDoHls(v, titulo, pasta, false, { ext });
+    return 'Baixando numa aba do Astroflix ao lado. Vai para a pasta de downloads do Safari.';
   }
   const auth = autorizacao(v);
   const pedir = (filename: string) =>
@@ -280,6 +329,8 @@ const DANGER_OK = new Set(['safe', 'accepted']);
  * com um tipo que não é mídia, é cancelado e apagado do disco.
  */
 export function vigiarDownloads() {
+  // Safari: sem API de downloads, nada a vigiar (a aba confere os bytes antes de entregar).
+  if (semDownloads()) return;
   chrome.downloads.onChanged.addListener(async (d) => {
     if (!d.danger && !d.mime && !d.state && !d.filename) return;
     const [item] = await chrome.downloads.search({ id: d.id });
@@ -298,17 +349,40 @@ export function vigiarDownloads() {
 
 /**
  * Baixa um arquivo já conferido. A extensão é a do conteúdo; o nome, o da página.
- * Devolve false se o Chrome recusou.
+ * Devolve false se o Chrome recusou (ou a pessoa cancelou o "Salvar como") e
+ * 'existia' se o arquivo já estava lá. `perguntar`: abre o "Salvar como" com o nome
+ * sugerido, e a pessoa escolhe a pasta (o botão sobre a mídia).
  */
-export async function baixarConferido(url: string, nome: string, ext: string, pasta: string, auth: string | null = null): Promise<boolean> {
+export async function baixarConferido(
+  url: string,
+  nome: string,
+  ext: string,
+  pasta: string,
+  auth: string | null = null,
+  perguntar = false,
+  // De onde veio (a página e os cabeçalhos do player): só o Safari usa, para a aba que baixa.
+  origem: { pagina: string | null; cabecalhos: Cabecalho[] } = { pagina: null, cabecalhos: [] },
+): Promise<boolean | 'existia'> {
+  if (semDownloads()) {
+    if (!perguntar && (await jaExiste(nome, pasta))) return 'existia';
+    const cabecalhos = auth && !origem.cabecalhos.some((h) => h.nome.toLowerCase() === 'authorization') ? [...origem.cabecalhos, { nome: 'Authorization', valor: auth }] : origem.cabecalhos;
+    const { fim } = await abrirAbaDoHls({ url, pagina: origem.pagina, cabecalhos, quando: Date.now() }, nome, pasta, perguntar, { ext });
+    return fim;
+  }
   const pedir = (filename: string) =>
     chrome.downloads.download({
       url,
       filename,
       conflictAction: 'uniquify',
-      saveAs: false,
+      saveAs: perguntar,
       ...(auth ? { headers: [{ name: 'Authorization', value: auth }] } : {}),
     });
+  if (perguntar)
+    // Sem segunda tentativa: cancelar o "Salvar como" também rejeita, e não pode reabrir.
+    return pedir(`${nomeLimpo(nome) || 'Arquivo'}.${ext}`)
+      .then(async (id) => (await registrarDownload(id), true))
+      .catch(() => false);
+  if (await jaExiste(nome, pasta)) return 'existia';
   return pedir(nomeDoArquivo(nome, ext, pasta))
     .catch(() => pedir(nomeDoArquivo('Arquivo', ext, pasta)))
     .then(async (id) => (await registrarDownload(id), true))
@@ -370,8 +444,56 @@ async function cookiesPara(url: string, pagina: string | null): Promise<chrome.c
   return [...todos.values()];
 }
 
+/**
+ * Já há um arquivo pronto com este nome (qualquer extensão) em Downloads/<pasta>?
+ * Antes, o download de novo virava "Nome (1)", "Nome (2)"… e a mesma mídia era
+ * baixada sem fim. Olha o histórico de downloads do navegador (o que ainda está no
+ * disco ou baixando) e, pelo host do app, a própria pasta, onde também está o que o
+ * yt-dlp gravou.
+ */
+export async function jaExiste(titulo: string, pasta = PASTA): Promise<boolean> {
+  const nome = nomeLimpo(titulo) || 'Aula';
+  const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const caminho = `${pasta}/${nome}`.split('/').map(esc).join('[\\\\/]');
+  // Safari: sem histórico de downloads para olhar.
+  const achados = semDownloads()
+    ? []
+    : await chrome.downloads
+        .search({ filenameRegex: `[\\\\/]${caminho}\\.[A-Za-z0-9]{2,5}$`, exists: true })
+        .catch(() => [] as chrome.downloads.DownloadItem[]);
+  if (achados.some((d) => d.state !== 'interrupted')) return true;
+  return existeNoHost(nome, pasta === PASTA ? '' : pasta.slice(PASTA.length + 1));
+}
+
+/** Pergunta ao host do app se o arquivo está na pasta. Sem host (ou host antigo): false. */
+function existeNoHost(nome: string, pasta: string): Promise<boolean> {
+  return new Promise((fim) => {
+    let porta: chrome.runtime.Port;
+    try {
+      porta = chrome.runtime.connectNative(HOST);
+    } catch {
+      return fim(false);
+    }
+    const t = setTimeout(() => {
+      porta.disconnect();
+      fim(false);
+    }, 10_000);
+    porta.onMessage.addListener((m: { tipo?: string; arquivo?: string | null }) => {
+      clearTimeout(t);
+      porta.disconnect();
+      fim(m?.tipo === 'existe' && !!m.arquivo);
+    });
+    porta.onDisconnect.addListener(() => {
+      clearTimeout(t);
+      fim(false);
+    });
+    porta.postMessage({ tipo: 'existe', nome, pasta });
+  });
+}
+
 export interface ResultadoYtDlp {
   ok: boolean;
+  existia?: boolean;
   arquivo?: string;
   erro?: string;
 }
@@ -415,12 +537,12 @@ export async function baixarComYtDlp(
       return fim({ ok: false, erro: (e as Error).message });
     }
     let acabou = false;
-    porta.onMessage.addListener((m: { tipo?: string; pct?: number; ok?: boolean; arquivo?: string; erro?: string }) => {
+    porta.onMessage.addListener((m: { tipo?: string; pct?: number; ok?: boolean; existia?: boolean; arquivo?: string; erro?: string }) => {
       if (m?.tipo === 'progresso' && typeof m.pct === 'number') aoProgresso?.(m.pct);
       if (m?.tipo === 'fim') {
         acabou = true;
         porta.disconnect();
-        fim({ ok: !!m.ok, arquivo: m.arquivo, erro: m.erro });
+        fim({ ok: !!m.ok, existia: !!m.existia, arquivo: m.arquivo, erro: m.erro });
       }
     });
     porta.onDisconnect.addListener(() => {

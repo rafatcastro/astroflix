@@ -68,7 +68,7 @@ const profundidade = new WeakMap<Db, number>();
  */
 export function transaction(db: Db, fn: () => void): void {
   const nivel = profundidade.get(db) ?? 0;
-  const ponto = `learnflix_sp_${nivel}`;
+  const ponto = `astroflix_sp_${nivel}`;
 
   db.exec(nivel === 0 ? 'BEGIN' : `SAVEPOINT ${ponto}`);
   profundidade.set(db, nivel + 1);

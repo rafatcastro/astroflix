@@ -51,16 +51,8 @@ function defaultRoots(): string[] {
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, plataforma = process.platform): string {
   // No Windows, pasta oculta na home não é a convenção: dados de aplicativo
   // moram em LOCALAPPDATA, que é onde backup e perfil móvel vão procurar.
-  // A pasta de quando o app se chamava Learnflix é movida para cá ao abrir
-  // (pasta-de-dados.ts), com o banco, as capas, os downloads e a sessão da conta.
   if (plataforma === 'win32' && env.LOCALAPPDATA) return path.join(env.LOCALAPPDATA, 'Astroflix');
   return path.join(os.homedir(), '.astroflix');
-}
-
-/** A pasta de dados de quando o app se chamava Learnflix. */
-export function pastaDeDadosAntiga(env: NodeJS.ProcessEnv = process.env, plataforma = process.platform): string {
-  if (plataforma === 'win32' && env.LOCALAPPDATA) return path.join(env.LOCALAPPDATA, 'Learnflix');
-  return path.join(os.homedir(), '.learnflix');
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {

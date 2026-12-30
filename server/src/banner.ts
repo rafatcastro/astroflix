@@ -26,7 +26,7 @@ export function mensagemDeBoot(e: EstadoDoBoot): string[] {
   const linhas = [`Astroflix ${e.versao}`, `  dados em ${e.dataDir}`];
 
   if (e.herdouDoV1) {
-    linhas.push('  progresso do Learnflix v1 adotado — nada foi perdido');
+    linhas.push('  progresso do v1 adotado — nada foi perdido');
   }
 
   if (!e.temFfmpeg) {

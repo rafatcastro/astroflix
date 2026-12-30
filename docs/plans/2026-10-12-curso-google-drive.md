@@ -5,7 +5,7 @@
 > (`- [ ]`) para acompanhamento.
 
 **Objetivo:** colar o link de uma pasta do Google Drive e ela virar um curso na estante, com o vídeo
-repassado sob demanda pelo servidor local para o player do Learnflix.
+repassado sob demanda pelo servidor local para o player do Astroflix.
 
 **Arquitetura:** um módulo novo `server/src/drive/` (link, cliente da API, OAuth, listagem e repasse
 de stream) alimenta o `deriveCourse` e o `planReconcile` que já existem. Cada ponto que hoje abre
@@ -454,7 +454,7 @@ que a fixa na tarefa dona do código:
     - `cota-esgotada`: `429`;
     - `sem-conexao`: `503`.
   - `GET /api/drive/auth/callback`: devolve `text/html` mínimo. A página faz
-    `window.opener?.postMessage({ tipo:'learnflix-drive', ok, motivo }, location.origin)` e
+    `window.opener?.postMessage({ tipo:'astroflix-drive', ok, motivo }, location.origin)` e
     `window.close()`. O conteúdo vai escapado e a página leva `Content-Security-Policy` com hash ou
     nonce do script.
   - `GET /api/drive/status` → `{ conectado, email, credenciais: { clientId: boolean, clientSecret: boolean, apiKey: boolean } }`.
@@ -529,8 +529,8 @@ que a fixa na tarefa dona do código:
 - **Modal de link:**
   - Rótulo "Link da pasta no Google Drive", botão "Adicionar".
   - Enquanto espera, o botão mostra "Lendo a pasta…" e fica desativado.
-  - Na resposta `autorizar`, abre `window.open(url, 'learnflix-drive', 'width=500,height=650')`.
-    Ao receber a `message` com `origin === location.origin` e `data.tipo === 'learnflix-drive'`,
+  - Na resposta `autorizar`, abre `window.open(url, 'astroflix-drive', 'width=500,height=650')`.
+    Ao receber a `message` com `origin === location.origin` e `data.tipo === 'astroflix-drive'`,
     repete o pedido se `ok`. Se o popup for bloqueado, mostra um link "Abrir a autorização do Google".
   - Mensagens de erro:
     - `sem-acesso`: "Sua conta Google não tem acesso a esta pasta. Peça acesso ao dono do link."

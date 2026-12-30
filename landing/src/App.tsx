@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, Check, Download, ExternalLink } from 'lucide-react';
-import { LICENSE_URL, ORIGEM_URL, PRIVACY_URL, RELEASES_URL, REPO_URL } from './config';
+import { LICENSE_URL, PRIVACY_URL, RELEASES_URL, REPO_URL } from './config';
 import {
   buscarUltimaRelease,
   detectarPlataforma,
@@ -352,18 +352,6 @@ export default function App() {
         <div className="mx-auto flex max-w-5xl flex-col gap-4 px-6 py-8 text-xs text-neutral-400 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium text-neutral-200">Astroflix</span>
-            <span>·</span>
-            <span>
-              Baseado no{' '}
-              <a
-                href={ORIGEM_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="underline decoration-charcoal underline-offset-4 transition-colors hover:text-neutral-200"
-              >
-                Learnflix v2
-              </a>
-            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-5">

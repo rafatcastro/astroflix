@@ -10,12 +10,9 @@ import { escutarComFallback } from './listen';
 import { mensagemDeBoot } from './banner';
 import { hasFfmpeg } from './media/ffmpeg';
 import { linhaDaUrl, linhaDeDownload, linhaDeResumo, pathComExtras } from './desktop';
-import { corrigirCaminhos, moverPastaDeDados } from './pasta-de-dados';
 import { moverDownloadsParaPadrao } from './pasta-downloads';
 import { pastaDeArmazenamento, reorganizarBaixados, type Parciais } from './armazenamento';
 
-// Antes do loadConfig: se não deu para mover a pasta antiga, ele tem de apontar para ela.
-const mudanca = moverPastaDeDados();
 const config = loadConfig();
 
 // Antes da primeira detecção do ffmpeg (o resultado fica em cache): aberto pelo
@@ -33,7 +30,6 @@ for (const dir of [config.dataDir, config.thumbsDir, config.convertedDir, config
 
 const db = openDb(config.dbPath);
 let portaReal: number | null = null;
-if (mudanca?.movida) corrigirCaminhos(db, mudanca.antiga, config.dataDir);
 // Os downloads voltaram da pasta Downloads do sistema para DATA_DIR/downloads.
 // Antes do buildApp, que retoma os downloads.
 if (config.downloadsAntigos !== config.downloadsDir)

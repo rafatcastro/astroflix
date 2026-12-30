@@ -4,7 +4,7 @@
 
 ## Problema
 
-O Learnflix é feito para ser baixado por qualquer pessoa, mas hoje toda a explicação está no README —
+O Astroflix é feito para ser baixado por qualquer pessoa, mas hoje toda a explicação está no README —
 fora do app. Quem já instalou e trava numa dúvida ("por que este vídeo não toca?", "mudei a pasta de
 lugar e agora?") precisa sair do produto, achar o repositório e procurar. Pior: as telas que
 anunciam um problema não dizem o que fazer com ele.

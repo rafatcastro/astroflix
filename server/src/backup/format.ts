@@ -4,7 +4,7 @@ import type { Structure } from '../types';
 // Marca do formato: é o que separa um arquivo do Astroflix de um JSON qualquer
 // que a pessoa escolheu por engano. A versão sobe quando o formato mudar de um
 // jeito que versões antigas não conseguem ler.
-export const FORMAT = 'learnflix-library';
+export const FORMAT = 'astroflix-library';
 export const VERSION = 1;
 
 // Formato do arquivo de export/import da biblioteca.

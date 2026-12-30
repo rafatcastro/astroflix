@@ -81,8 +81,13 @@ function atualizarExtensaoInstalada(db: Db, config: AppConfig): void {
   const manifesto = path.join(pasta, 'manifest.json');
   if (!fs.existsSync(manifesto) || !EXTENSAO['manifest.json']) return;
   try {
-    const embutido = Buffer.from(EXTENSAO['manifest.json'], 'base64').toString('utf8');
-    if (fs.readFileSync(manifesto, 'utf8') !== embutido) gravarExtensao(db, config);
+    // Todos os arquivos, não só o manifest: o build local mantém a versão da última
+    // release, e uma mudança só no código da extensão não chegava ao navegador.
+    const mudou = Object.entries(EXTENSAO).some(([nome, b64]) => {
+      const arq = path.join(pasta, nome);
+      return !fs.existsSync(arq) || !fs.readFileSync(arq).equals(Buffer.from(b64, 'base64'));
+    });
+    if (mudou) gravarExtensao(db, config);
     else gravarChave(db, pasta);
   } catch {
     /* pasta sem permissão: fica como está, o popup ainda aceita a chave colada */

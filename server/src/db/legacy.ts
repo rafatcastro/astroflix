@@ -13,7 +13,7 @@ const LUGARES_DO_V1 = [path.join('server', 'data'), 'data'];
 const ARQUIVOS_DO_BANCO = ['app.db', 'app.db-wal', 'app.db-shm'];
 
 /**
- * Adota o banco do Learnflix v1, se ele estiver por perto.
+ * Adota o banco do v1, se ele estiver por perto.
  *
  * Só funciona quando o v2 é iniciado de dentro da pasta onde o v1 morava — um
  * app instalado por `npx` ou baixado como binário não tem como adivinhar onde

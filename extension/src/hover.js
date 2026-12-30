@@ -1,6 +1,6 @@
 // O botão de salvar que aparece no canto de um vídeo ou de uma imagem quando o
 // mouse passa por cima. O clique manda ao background.js, que confere o arquivo
-// pelos bytes e o salva em Downloads/Astroflix/<página>. Fica num shadow DOM
+// pelos bytes e abre o "Salvar como" (a pessoa escolhe onde). Fica num shadow DOM
 // fechado: o CSS da página não o desfigura e a página não lê nem clica nele.
 
 (() => {
@@ -24,7 +24,7 @@
       svg { width: 18px; height: 18px; }
       @media (prefers-reduced-motion: no-preference) { button { transition: background .12s; } }
     </style>
-    <button type="button" aria-label="Salvar no Astroflix (Downloads)" title="Salvar em Downloads/Astroflix"></button>`;
+    <button type="button" aria-label="Salvar como…" title="Salvar como…"></button>`;
   const botao = raiz.querySelector('button');
   const ICONES = {
     baixar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>',
@@ -35,7 +35,7 @@
   const mostrarEstado = (e, titulo) => {
     botao.innerHTML = ICONES[e];
     botao.dataset.estado = e;
-    botao.title = titulo ?? 'Salvar em Downloads/Astroflix';
+    botao.title = titulo ?? 'Salvar como…';
   };
   mostrarEstado('baixar');
 
@@ -142,7 +142,7 @@
     e.stopPropagation();
     if (!alvo || ocupado) return;
     ocupado = true;
-    mostrarEstado('indo', 'Conferindo e salvando…');
+    mostrarEstado('indo', 'Conferindo… depois escolha onde salvar');
     let r;
     try {
       r = await chrome.runtime.sendMessage({ tipo: 'baixar-um', ...pedidoDe(alvo) });
@@ -150,11 +150,9 @@
       r = { ok: false, erro: 'A extensão foi atualizada: recarregue a página.' };
     }
     ocupado = false;
-    if (r?.ok)
-      mostrarEstado(
-        'ok',
-        r.ytdlp ? 'Baixando com o yt-dlp para Downloads/Astroflix (o ícone da extensão avisa no fim)' : r.hls ? 'Baixando numa aba ao lado (Downloads/Astroflix)' : 'Salvo em Downloads/Astroflix',
-      );
+    if (r?.ok) {
+      mostrarEstado('ok', r.hls ? 'Baixando numa aba ao lado: no fim ela pergunta onde salvar' : 'Salvando onde você escolheu');
+    }
     else mostrarEstado('erro', r?.erro ?? 'Não deu para salvar.');
     setTimeout(() => {
       if (!ocupado && botao.dataset.estado !== 'indo') mostrarEstado('baixar');
@@ -162,4 +160,24 @@
   });
   // O clique no botão não chega à página (que abriria o vídeo ou o link por baixo).
   for (const ev of ['mousedown', 'mouseup', 'pointerdown', 'pointerup']) botao.addEventListener(ev, (e) => e.stopPropagation());
+
+  // Sem webRequest (Safari que o recusa ao background não persistente): os vídeos
+  // que a página carrega são avisados daqui, pela lista de recursos dela e pelo src
+  // de cada <video> que começa a carregar. O background só ouve se lhe falta o webRequest.
+  const MIDIA = /\.(m3u8|mpd|mp4|m4v|webm|mov)\/?(\?|#|$)/i;
+  const avisados = new Set();
+  const avisar = (url, midia = false) => {
+    if (!/^https?:/.test(url) || avisados.has(url) || (!midia && !MIDIA.test(url))) return;
+    avisados.add(url);
+    chrome.runtime.sendMessage({ tipo: 'midia-vista', url, midia }).catch(() => {});
+  };
+  chrome.storage.local
+    .get('semWebRequest')
+    .then(({ semWebRequest }) => {
+      if (!semWebRequest) return;
+      for (const e of performance.getEntriesByType('resource')) avisar(e.name);
+      new PerformanceObserver((l) => l.getEntries().forEach((e) => avisar(e.name))).observe({ type: 'resource' });
+      document.addEventListener('loadstart', (e) => e.target instanceof HTMLMediaElement && avisar(e.target.currentSrc, true), true);
+    })
+    .catch(() => {});
 })();

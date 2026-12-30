@@ -25,7 +25,7 @@ struct Sidecar {
     geracao: AtomicU64,
 }
 
-/// "Baixar curso inteiro" em andamento (o servidor avisa com LEARNFLIX_BAIXANDO=).
+/// "Baixar curso inteiro" em andamento (o servidor avisa com ASTROFLIX_BAIXANDO=).
 /// Um curso do Telegram leva horas: fechar a janela não pode parar o download,
 /// e o sistema não pode dormir nem pôr o app em App Nap no meio dele.
 #[derive(Default)]
@@ -36,7 +36,7 @@ struct Segundoplano {
 }
 
 /// O item "downloads" da barra de menus (só macOS): o servidor manda o resumo pronto
-/// (`LEARNFLIX_DOWNLOADS=`) e o menu devolve as ações pela entrada padrão dele. Fica
+/// (`ASTROFLIX_DOWNLOADS=`) e o menu devolve as ações pela entrada padrão dele. Fica
 /// fora da janela de propósito: continua andando com ela fechada.
 #[derive(Default)]
 struct BarraDownloads {
@@ -345,14 +345,14 @@ fn subir_servidor(app: &AppHandle) {
                 CommandEvent::Stdout(bytes) => {
                     let texto = String::from_utf8_lossy(&bytes).to_string();
                     for linha in texto.lines() {
-                        if let Some(url) = linha.trim().strip_prefix("LEARNFLIX_URL=") {
+                        if let Some(url) = linha.trim().strip_prefix("ASTROFLIX_URL=") {
                             if let Ok(url) = Url::parse(url) {
                                 pronto.store(true, Ordering::SeqCst);
                                 navegar(&app, url);
                             }
-                        } else if let Some(valor) = linha.trim().strip_prefix("LEARNFLIX_BAIXANDO=") {
+                        } else if let Some(valor) = linha.trim().strip_prefix("ASTROFLIX_BAIXANDO=") {
                             mudou_download(&app, valor == "1");
-                        } else if let Some(json) = linha.trim().strip_prefix("LEARNFLIX_DOWNLOADS=") {
+                        } else if let Some(json) = linha.trim().strip_prefix("ASTROFLIX_DOWNLOADS=") {
                             barra_downloads(&app, json);
                         }
                     }
@@ -434,36 +434,7 @@ fn parar_servidor_para_atualizar(app: AppHandle) {
     parar_servidor(&app);
 }
 
-/// O app se chamava Learnflix. A atualização troca o conteúdo do pacote mas mantém
-/// o caminho, então quem instalou antes da troca de nome continuava vendo
-/// "Learnflix.app" no Finder e no Dock. Na primeira abertura depois disso, o pacote
-/// se renomeia para Astroflix.app e reabre por lá (o atualizador usa o caminho do
-/// executável; sem reabrir, a próxima atualização recriaria o nome antigo).
-/// Devolve true quando renomeou e o processo deve sair.
-#[cfg(target_os = "macos")]
-fn renomear_pacote_antigo() -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
-    // .../Learnflix.app/Contents/MacOS/<executável>
-    let Some(pacote) = exe.ancestors().nth(3) else { return false };
-    if pacote.file_name().and_then(|n| n.to_str()) != Some("Learnflix.app") {
-        return false;
-    }
-    let Some(pasta) = pacote.parent() else { return false };
-    let novo = pasta.join("Astroflix.app");
-    // Já existe um Astroflix.app ali (instalado à mão): não mexe em nada.
-    if novo.exists() || std::fs::rename(pacote, &novo).is_err() {
-        return false;
-    }
-    // Reabre depois que este processo sair: a instância única recusaria as duas juntas.
-    let reabrir = format!("sleep 1; open \"{}\"", novo.display());
-    std::process::Command::new("/bin/sh").arg("-c").arg(reabrir).spawn().is_ok()
-}
-
 pub fn run() {
-    #[cfg(target_os = "macos")]
-    if !tauri::is_dev() && renomear_pacote_antigo() {
-        std::process::exit(0);
-    }
     tauri::Builder::default()
         // Primeiro: uma segunda abertura só traz a janela existente para a frente.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| mostrar_janela(app)))

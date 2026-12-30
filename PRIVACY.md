@@ -58,7 +58,7 @@ do AnkiWeb. Uma cópia dos cards fica no banco do app (`app.db`).
 
 ## Onde os dados ficam
 
-Tudo fica só no seu computador, na pasta de dados do app (`~/.learnflix`, ou
+Tudo fica só no seu computador, na pasta de dados do app (`~/.astroflix`, ou
 `%LOCALAPPDATA%\Astroflix` no Windows):
 
 - a lista de aulas e o seu progresso;

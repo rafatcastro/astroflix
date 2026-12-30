@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "build:firefox": "tsc --noEmit && vite build --mode firefox && node empacotar-firefox.mjs"
+    "build:firefox": "tsc --noEmit && vite build --mode firefox && node empacotar-firefox.mjs",
+    "build:safari": "tsc --noEmit && vite build --mode safari && bash empacotar-safari.sh"
   },
   "dependencies": {
     "react": "^18.3.1",

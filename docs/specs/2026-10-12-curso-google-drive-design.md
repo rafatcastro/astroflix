@@ -4,7 +4,7 @@
 
 ## Problema
 
-Muitos cursos chegam como um link de pasta do Google Drive. Hoje, para assistir no Learnflix, é
+Muitos cursos chegam como um link de pasta do Google Drive. Hoje, para assistir no Astroflix, é
 preciso baixar tudo antes (gigabytes, horas) e só então adicionar a pasta. Quem tem pouco disco ou
 só quer começar a assistir fica de fora.
 
@@ -16,7 +16,7 @@ o curso inteiro, e com o progresso tão confiável quanto o dos cursos locais.
 
 | Decisão | Escolha |
 |---|---|
-| Como a aula toca | O servidor local repassa o vídeo do Drive para o player do Learnflix (HTTP Range) |
+| Como a aula toca | O servidor local repassa o vídeo do Drive para o player do Astroflix (HTTP Range) |
 | Player embutido do Google | Não — o iframe é de outra origem e o app não consegue ler a posição, o que quebra o progresso |
 | Acesso | Tenta como pasta pública (chave de API); se não tiver acesso, pede autorização com o popup do Google |
 | Credenciais | App OAuth do mantenedor injetado no build (fora do git) como padrão, trocável por variável de ambiente ou nas Configurações |

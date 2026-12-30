@@ -29,10 +29,6 @@ package (`tauri.local.conf.json`) and the Finder step of the `.dmg` (`--ci`), so
 copy the `.dmg` to another Mac, macOS blocks it on first open until it is allowed in System
 Settings → Privacy & Security → Open Anyway.
 
-## Credits
-
-Astroflix is a fork of **[Learnflix v2](https://github.com/OnaitsirC-MiromA/learnflix-v2)**, created by
-[OnaitsirC-MiromA](https://github.com/OnaitsirC-MiromA). All credit for the original app goes to that
-project; this repository holds the changes built on top of it.
+## License
 
 Distributed under the MIT License. The original copyright notice is kept in [LICENSE](LICENSE).

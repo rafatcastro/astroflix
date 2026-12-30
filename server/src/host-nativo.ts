@@ -122,12 +122,29 @@ function ehMidia(arquivo: string): boolean {
   return false;
 }
 
-/** Um nome que ainda não existe na pasta (o yt-dlp pularia o download se já existisse). */
-function nomeLivre(pasta: string, nome: string): string {
+/**
+ * O arquivo pronto com este nome que já está na pasta, ou null. Antes, um nome
+ * repetido virava "Nome (2)", "Nome (3)"… e a mesma mídia era baixada de novo a
+ * cada pedido, sem fim. Pedaços do yt-dlp (".part", ".f137.mp4") não contam: com
+ * eles o yt-dlp continua de onde parou.
+ */
+function jaBaixado(pasta: string, nome: string): string | null {
   const existentes = fs.existsSync(pasta) ? fs.readdirSync(pasta) : [];
-  const usado = (n: string) => existentes.some((f) => f.startsWith(`${n}.`));
-  if (!usado(nome)) return nome;
-  for (let i = 2; ; i++) if (!usado(`${nome} (${i})`)) return `${nome} (${i})`;
+  const pronto = existentes.find((f) => {
+    if (!f.startsWith(`${nome}.`)) return false;
+    const ext = f.slice(nome.length + 1);
+    return /^[a-z0-9]{2,5}$/i.test(ext) && !/^(part|ytdl|temp|tmp)$/i.test(ext);
+  });
+  return pronto ? path.join(pasta, pronto) : null;
+}
+
+const raizDosDownloads = () => path.join(pastaDeDownloadsDoSistema(), 'Astroflix');
+
+/** A pasta dentro de Downloads/Astroflix, ou null se o pedido tenta sair dela. */
+function pastaDoPedido(msg: Record<string, unknown>): string | null {
+  const raiz = raizDosDownloads();
+  const pasta = path.resolve(raiz, limpo(msg.pasta, 80));
+  return pasta === raiz || pasta.startsWith(raiz + path.sep) ? pasta : null;
 }
 
 function baixar(msg: Record<string, unknown>): void {
@@ -138,11 +155,14 @@ function baixar(msg: Record<string, unknown>): void {
   } catch {
     return enviar({ tipo: 'fim', ok: false, erro: 'endereço inválido' });
   }
-  const raiz = path.join(pastaDeDownloadsDoSistema(), 'Astroflix');
-  const pasta = path.resolve(raiz, limpo(msg.pasta, 80));
-  if (pasta !== raiz && !pasta.startsWith(raiz + path.sep)) return enviar({ tipo: 'fim', ok: false, erro: 'pasta inválida' });
+  const raiz = raizDosDownloads();
+  const pasta = pastaDoPedido(msg);
+  if (!pasta) return enviar({ tipo: 'fim', ok: false, erro: 'pasta inválida' });
   fs.mkdirSync(pasta, { recursive: true });
-  const nome = nomeLivre(pasta, limpo(msg.nome) || 'Vídeo');
+  const nome = limpo(msg.nome) || 'Vídeo';
+  // Já baixado com este nome: não baixa de novo.
+  const existente = jaBaixado(pasta, nome);
+  if (existente) return enviar({ tipo: 'fim', ok: true, existia: true, arquivo: existente });
   const cookies = Array.isArray(msg.cookies) ? arquivoDeCookies(msg.cookies as CookieDoNavegador[]) : null;
 
   const args = [
@@ -217,6 +237,12 @@ export function rodarHostNativo(): void {
       return enviar({ tipo: 'pong', ytdlp: v.status === 0 ? v.stdout.trim() : null });
     }
     if (msg.tipo === 'baixar') return baixar(msg);
+    // A extensão pergunta antes de baixar pelo navegador (o histórico de downloads
+    // do Chrome não vê o que o yt-dlp gravou).
+    if (msg.tipo === 'existe') {
+      const pasta = pastaDoPedido(msg);
+      return enviar({ tipo: 'existe', arquivo: pasta ? jaBaixado(pasta, limpo(msg.nome) || 'Vídeo') : null });
+    }
     enviar({ tipo: 'fim', ok: false, erro: 'pedido desconhecido' });
   });
 }

@@ -13,10 +13,10 @@
 
 ## Tarefa 1 — Modo desktop no servidor (TDD)
 
-- `config.ts`: `desktop: boolean` (`LEARNFLIX_DESKTOP === '1'`). Com `desktop`, `openBrowser` é
+- `config.ts`: `desktop: boolean` (`ASTROFLIX_DESKTOP === '1'`). Com `desktop`, `openBrowser` é
   `false`, a menos que `OPEN_BROWSER` venha explícito.
 - `server/src/desktop.ts`:
-  - `linhaDaUrl(url: string): string`, que devolve `LEARNFLIX_URL=<url>`;
+  - `linhaDaUrl(url: string): string`, que devolve `ASTROFLIX_URL=<url>`;
   - `pathComExtras(path: string, plataforma, existe: (d) => boolean, env): string`, que acrescenta
     só os diretórios que existem, sem duplicar.
 - `index.ts`: em modo desktop, aplica `pathComExtras` em `process.env.PATH` **antes** da primeira
@@ -44,20 +44,20 @@
 - `desktop/src-tauri`:
   - Cargo com `tauri`, `tauri-plugin-shell`, `tauri-plugin-opener`, `tauri-plugin-updater`,
     `tauri-plugin-process` e `tauri-plugin-single-instance`;
-  - `tauri.conf.json`, com `externalBin: ["binaries/learnflix-server"]`, `frontendDist:
+  - `tauri.conf.json`, com `externalBin: ["binaries/astroflix-server"]`, `frontendDist:
     "../carregando"` e a pubkey e o endpoint do updater;
   - `capabilities/default.json`: shell só para o sidecar, `opener:allow-open-url`, updater e
     process, liberados também para a origem remota `http://localhost:*`.
 - `main.rs`:
   - instância única que foca a janela existente;
-  - `spawn` do sidecar com `LEARNFLIX_DESKTOP=1`;
-  - lê o stdout até `LEARNFLIX_URL=` e navega a janela;
+  - `spawn` do sidecar com `ASTROFLIX_DESKTOP=1`;
+  - lê o stdout até `ASTROFLIX_URL=` e navega a janela;
   - se passar de 20 s ou o sidecar sair, navega para `carregando/index.html#erro=<motivo>`;
   - `RunEvent::Exit` mata o sidecar.
-- `desktop/carregando/index.html`: "Abrindo o Learnflix…" e o estado de erro com "Tentar de novo",
+- `desktop/carregando/index.html`: "Abrindo o Astroflix…" e o estado de erro com "Tentar de novo",
   que chama um comando `reiniciar`.
-- `scripts/preparar-sidecar.mjs`: copia `build/learnflix[.exe]` para
-  `binaries/learnflix-server-<triple>`, com o triple vindo de `rustc -vV`.
+- `scripts/preparar-sidecar.mjs`: copia `build/astroflix[.exe]` para
+  `binaries/astroflix-server-<triple>`, com o triple vindo de `rustc -vV`.
 - `scripts/sincronizar-versao.mjs`: copia a versão do `package.json` para o `tauri.conf.json`.
 - Ícones: `tauri icon web/public/icon-512.png`.
 - Scripts na raiz:

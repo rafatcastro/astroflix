@@ -2,9 +2,9 @@
 
 ## Objetivo
 
-A pessoa escreve frente e verso de um card no Learnflix (de uma aula, de um curso ou geral), o card
-vai para o Anki dela e o Learnflix lê de volta o que está lá para mostrar nas aulas. A revisão
-espaçada continua sendo do Anki; o Learnflix cria, mostra e liga o card à aula e ao minuto do
+A pessoa escreve frente e verso de um card no Astroflix (de uma aula, de um curso ou geral), o card
+vai para o Anki dela e o Astroflix lê de volta o que está lá para mostrar nas aulas. A revisão
+espaçada continua sendo do Anki; o Astroflix cria, mostra e liga o card à aula e ao minuto do
 vídeo.
 
 Como o Drive, é **opcional**: quem não usa Anki nunca configura nada, e nada no app passa a
@@ -12,7 +12,7 @@ depender dele.
 
 ## Decisões (aprovadas na conversa)
 
-- **Conexão: AnkiConnect.** O AnkiWeb não tem API pública. O Learnflix fala com o Anki desktop pelo
+- **Conexão: AnkiConnect.** O AnkiWeb não tem API pública. O Astroflix fala com o Anki desktop pelo
   add-on AnkiConnect (código 2055492159), em `http://127.0.0.1:8765`. Quem chama é o **servidor**
   (a interface não alcança outra porta local, e requisição sem `Origin` passa pelo CORS do
   AnkiConnect). Depois de enviar, o app pede ao Anki para sincronizar com o AnkiWeb.
@@ -20,13 +20,13 @@ depender dele.
   minuto e o id da nota no Anki. Criar/editar/apagar grava aqui e envia; com o Anki fechado o card
   fica `pendente` e vai depois. Ao listar, o app relê as notas no Anki: edição feita lá atualiza a
   cópia, nota apagada lá some daqui.
-- **Baralhos:** card de curso (ou de aula) vai para `Learnflix::Cursos::<curso>`; card geral vai
-  para `Learnflix::Cursos`. Revisar `Learnflix::Cursos` pega tudo. `::` no título do curso vira `:`
+- **Baralhos:** card de curso (ou de aula) vai para `Astroflix::Cursos::<curso>`; card geral vai
+  para `Astroflix::Cursos`. Revisar `Astroflix::Cursos` pega tudo. `::` no título do curso vira `:`
   (senão criaria subbaralhos). O baralho é decidido ao criar o card; renomear o curso depois não move
   nada.
-- **Tipo de nota próprio, "Learnflix"**, com `Frente`, `Verso` e `Origem` ("Curso › Aula · 12:40").
+- **Tipo de nota próprio, "Astroflix"**, com `Frente`, `Verso` e `Origem` ("Curso › Aula · 12:40").
   O "Básico" muda de nome conforme o idioma do Anki; o tipo próprio funciona sempre. Tags:
-  `learnflix`. Duplicatas são permitidas (senão um card repetido ficaria pendente para sempre).
+  `astroflix`. Duplicatas são permitidas (senão um card repetido ficaria pendente para sempre).
 - **Na aula: painel lateral** (como a lista de aulas, e um fecha o outro). Mostra os cards da aula,
   com o minuto (clicar leva o vídeo até ali) e o verso escondido até clicar. O formulário de novo
   card guarda o minuto atual; focar nele pausa o vídeo e suspende os atalhos do player.

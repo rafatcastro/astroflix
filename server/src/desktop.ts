@@ -10,7 +10,7 @@ import type { ResumoDownloads } from './resumo-downloads';
  * não pode ser adivinhada do lado de lá.
  */
 export function linhaDaUrl(url: string): string {
-  return `LEARNFLIX_URL=${url}`;
+  return `ASTROFLIX_URL=${url}`;
 }
 
 /**
@@ -18,7 +18,7 @@ export function linhaDaUrl(url: string): string {
  * não. Com 1, ela segura o sistema acordado e deixa fechar a janela sem parar.
  */
 export function linhaDeDownload(baixando: boolean): string {
-  return `LEARNFLIX_BAIXANDO=${baixando ? 1 : 0}`;
+  return `ASTROFLIX_BAIXANDO=${baixando ? 1 : 0}`;
 }
 
 /**
@@ -26,7 +26,7 @@ export function linhaDeDownload(baixando: boolean): string {
  * macOS (textos prontos e as ações de cada curso). Uma linha só: JSON não tem quebra.
  */
 export function linhaDeResumo(resumo: ResumoDownloads): string {
-  return `LEARNFLIX_DOWNLOADS=${JSON.stringify(resumo)}`;
+  return `ASTROFLIX_DOWNLOADS=${JSON.stringify(resumo)}`;
 }
 
 /**

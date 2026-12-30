@@ -12,8 +12,16 @@ import manifest from './manifest.json';
 // background é uma página de eventos, `background.scripts`), exige um id próprio
 // (gecko) e o `chrome.*` dele não devolve Promise em todo lugar, então o código
 // usa o `browser.*`, que devolve.
+//
+// `vite build --mode safari` (pnpm build:safari) gera a do Safari em dist-safari/,
+// que o empacotar-safari.sh embrulha num app (o Safari só carrega extensão de dentro
+// de um app do macOS). O background é página de eventos como no Firefox (o service
+// worker do Safari não ouve o webRequest), e saem as permissões que ele não tem:
+// `downloads` (o arquivo é entregue pelo <a download>, ver plataforma.ts) e
+// `nativeMessaging` (lá ele fala com o app embrulho, não com o host do Astroflix).
 export default defineConfig(({ mode }) => {
   const firefox = mode === 'firefox';
+  const safari = mode === 'safari';
   const doFirefox = {
     ...manifest,
     background: { scripts: [manifest.background.service_worker], type: 'module' as const },
@@ -26,17 +34,26 @@ export default defineConfig(({ mode }) => {
       },
     },
   };
+  const doSafari = {
+    ...manifest,
+    background: { scripts: [manifest.background.service_worker], type: 'module' as const, persistent: false },
+    permissions: manifest.permissions.filter((p) => p !== 'downloads' && p !== 'nativeMessaging'),
+  };
+  const doNavegador = firefox ? doFirefox : safari ? doSafari : manifest;
   return {
-    plugins: [react(), crx({ manifest: firefox ? (doFirefox as unknown as typeof manifest) : manifest, browser: firefox ? 'firefox' : 'chrome' })],
-    define: firefox ? { chrome: 'browser' } : {},
+    // O CRXJS só conhece chrome e firefox; para o Safari, o formato do Firefox
+    // (background.scripts) é o que serve.
+    plugins: [react(), crx({ manifest: doNavegador as unknown as typeof manifest, browser: firefox || safari ? 'firefox' : 'chrome' })],
+    define: firefox || safari ? { chrome: 'browser' } : {},
     build: {
-      outDir: firefox ? 'dist-firefox' : 'dist',
+      outDir: firefox ? 'dist-firefox' : safari ? 'dist-safari' : 'dist',
       emptyOutDir: true,
       // Sem minificar: o executeScript manda o texto de cada `func` para a página,
       // e um erro no console da aba fica legível. O tamanho não importa aqui.
       minify: false,
-      // A aba do "Baixar direto" de um HLS: não está no manifest, então entra aqui.
-      rollupOptions: { input: { baixar: 'src/baixar/index.html' } },
+      // As abas do "Baixar direto" de um HLS e do .zip de todas as mídias da página:
+      // não estão no manifest, então entram aqui.
+      rollupOptions: { input: { baixar: 'src/baixar/index.html', zip: 'src/zip/index.html' } },
     },
   };
 });

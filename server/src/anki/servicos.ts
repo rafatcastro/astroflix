@@ -1,6 +1,6 @@
 import type { Db } from '../db';
 import { FalhaAnki, type ClienteAnki } from './cliente';
-import { BARALHO_ANTIGO, BARALHO_RAIZ, RAIZ_ANTIGA, baralhoDe, deHtml, formatarMinuto, paraHtml } from './texto';
+import { BARALHO_RAIZ, baralhoDe, deHtml, formatarMinuto, paraHtml } from './texto';
 
 // O espelho local dos cards e a fila de envio para o Anki. O Anki é a fonte da
 // verdade (a pessoa revisa e edita lá), mas o Astroflix guarda uma cópia: sem
@@ -180,9 +180,7 @@ export function criarServicosAnki(db: Db, cliente: ClienteAnki): ServicosAnki {
       );
       for (const c of lista) {
         gravar.run(baralho, c.id);
-        // Sem baralho anotado = criado antes da v7, na estrutura antiga.
-        antigos.add(c.baralho ?? (c.course_id && c.course_title ? `${BARALHO_ANTIGO}::${c.course_title.replace(/::/g, ':').replace(/\s+/g, ' ').trim()}` : BARALHO_ANTIGO));
-        if (!c.baralho) antigos.add(BARALHO_ANTIGO);
+        if (c.baralho) antigos.add(c.baralho);
       }
     }
     // Baralho que ficou vazio sai do Anki; nunca um que algum card ainda usa (nem
@@ -195,8 +193,6 @@ export function criarServicosAnki(db: Db, cliente: ClienteAnki): ServicosAnki {
     for (const a of [...antigos]) {
       const partes = a.split('::');
       for (let i = 2; i < partes.length; i++) antigos.add(partes.slice(0, i).join('::'));
-      // A raiz do nome antigo do app também sai, se ficou vazia.
-      if (partes[0] === RAIZ_ANTIGA) antigos.add(RAIZ_ANTIGA);
     }
     const apagar = [...antigos].filter(
       (a) => a !== BARALHO_RAIZ && existentes.has(a) && ![...emUso].some((u) => u === a || u.startsWith(`${a}::`)),

@@ -3,7 +3,7 @@
 // navegador o pediu: o Astroflix baixa com eles, como se fosse este navegador,
 // já logado no site.
 
-import { baixarComYtDlp, baixarConferido, baixarDireto, conferir, nomeLimpo, PASTA, prepararAcesso, temYtDlpNoHost, vigiarDownloads } from './popup/baixar';
+import { abrirAbaDoHls, baixarConferido, conferir, nomeLimpo, PASTA, prepararAcesso, vigiarDownloads } from './popup/baixar';
 
 // Com a barra no fim também ("…_preview.mp4/?verify=…": há site que serve assim).
 const MIDIA = /\.(m3u8|mpd|mp4|m4v|webm|mov)\/?(\?|#|$)/i;
@@ -28,8 +28,9 @@ async function guardar(tabId, item) {
   chrome.action.setBadgeBackgroundColor({ tabId, color: '#2563eb' });
 }
 
-// Páginas da própria extensão (no Chrome chrome-extension://, no Firefox moz-extension://).
-const DA_EXTENSAO = /^(chrome|moz)-extension:/;
+// Páginas da própria extensão (chrome-extension://, moz-extension:// no Firefox,
+// safari-web-extension:// no Safari).
+const DA_EXTENSAO = /^(chrome|moz|safari-web)-extension:/;
 
 function aoPedirMidia(d) {
   {
@@ -58,11 +59,28 @@ function aoPedirMidia(d) {
 
 // O 'extraHeaders' (que traz Cookie e Referer no Chrome) não existe no Firefox,
 // que já manda todos os cabeçalhos: lá a opção desconhecida derrubaria o listener.
+let comWebRequest = true;
 try {
   chrome.webRequest.onSendHeaders.addListener(aoPedirMidia, { urls: ['<all_urls>'] }, ['requestHeaders', 'extraHeaders']);
 } catch {
-  chrome.webRequest.onSendHeaders.addListener(aoPedirMidia, { urls: ['<all_urls>'] }, ['requestHeaders']);
+  try {
+    chrome.webRequest.onSendHeaders.addListener(aoPedirMidia, { urls: ['<all_urls>'] }, ['requestHeaders']);
+  } catch {
+    // Safari até o 17 (e alguns 18) não deixa um background não persistente ouvir o
+    // webRequest. Aí quem conta os vídeos que a aba pediu é o hover.js, pela lista
+    // de recursos da página (sem os cabeçalhos: os cookies vêm do chrome.cookies).
+    comWebRequest = false;
+  }
 }
+void chrome.storage.local.set({ semWebRequest: !comWebRequest });
+
+// O plano B acima: o endereço que a página carregou, avisado pelo hover.js.
+chrome.runtime.onMessage.addListener((m, remetente) => {
+  if (comWebRequest || m?.tipo !== 'midia-vista' || typeof m.url !== 'string') return;
+  const tab = remetente.tab;
+  if (tab?.id == null || tab.id < 0) return;
+  aoPedirMidia({ tabId: tab.id, url: m.url, type: m.midia ? 'media' : 'other', initiator: remetente.origin, requestHeaders: [] });
+});
 
 // Aba fechada: esquece. Página nova (inclusive troca de aula num site em
 // JavaScript): o contador passa a contar só os vídeos dela.
@@ -567,14 +585,11 @@ const JA_BAIXADOS = 'baixadosSozinho';
 // ---------- Baixar todas as mídias da página ----------
 
 // O clique na extensão pega tudo o que a página mostra (imagens, vídeos, áudios),
-// sempre na maior versão que ela oferece, e baixa para Downloads/Astroflix/<página>.
-// Roda aqui porque o popup fecha ao perder o foco. Cada arquivo é conferido pelos
-// bytes antes (só mídia chega ao disco) e a extensão do nome é a do conteúdo.
+// sempre na maior versão que ela oferece, e entrega num .zip só, com o "Salvar
+// como" (src/zip/). Aqui só se monta a lista; cada arquivo é conferido pelos bytes
+// na aba do .zip (só mídia entra) e a extensão do nome é a do conteúdo.
 
-const SIMULTANEOS_TUDO = 4;
 const MAX_TUDO = 400;
-// A mesma lista do botão sobre a mídia: o que já foi salvo por ele não vai de novo.
-const JA_TUDO = JA_BAIXADOS;
 const caminhoDe = (url) => {
   try {
     const u = new URL(url);
@@ -704,9 +719,8 @@ async function baixarTudo(idPedido) {
   // O progresso fica na chave da aba que o popup conhece, mesmo que a aba de verdade seja outra.
   const aba = await abaValida(idPedido);
   const tabId = aba.id;
-  const pagina = nomeLimpo(aba.title || new URL(aba.url).hostname, 80) || 'Página';
-  let pasta = `${PASTA}/${pagina}`;
-  await chrome.storage.session.set({ [`tudo:${idPedido}`]: { ativo: true, pasta, total: 0, feitos: 0, recusados: 0, repetidos: 0, pagina: aba.url } });
+  const titulo = nomeLimpo(aba.title || new URL(aba.url).hostname, 80) || 'Página';
+  await chrome.storage.session.set({ [`tudo:${idPedido}`]: { ativo: true, fase: 'baixando', total: 0, feitos: 0, recusados: 0, pagina: aba.url } });
 
   const quadros = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: coletarMidias }).catch(() => []);
   const daPagina = quadros.flatMap((q) => q.result ?? []);
@@ -717,139 +731,74 @@ async function baixarTudo(idPedido) {
   const mestras = await listasMestras(vistos);
   const mp4Vistos = vistos.filter((v) => !/\.(m3u8|mpd)\/?(\?|$)/i.test(v.url));
 
-  // Um endereço só uma vez; o vídeo da rede leva os cabeçalhos (Authorization) junto.
+  // Um endereço só uma vez; o vídeo da rede leva os cabeçalhos (Authorization, Cookie) junto.
   // O mesmo arquivo pedido com e sem a assinatura ("x.mp4/" e "x.mp4?verify=…") é um
   // só: vale o pedido mais recente, cuja assinatura ainda está valendo.
   const porUrl = new Map();
-  for (const it of daPagina) if (!porUrl.has(caminhoDe(it.url))) porUrl.set(caminhoDe(it.url), { ...it, auth: null });
+  for (const it of daPagina) if (!porUrl.has(caminhoDe(it.url))) porUrl.set(caminhoDe(it.url), { url: it.url, nome: nomeDaMidia(it), cabecalhos: [] });
   for (const v of [...mp4Vistos].sort((a, b) => a.quando - b.quando)) {
     const c = caminhoDe(v.url);
-    porUrl.set(c, { url: v.url, grupo: 'video', nome: porUrl.get(c)?.nome ?? '', cabecalhos: v.cabecalhos, auth: v.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null });
+    porUrl.set(c, { url: v.url, nome: porUrl.get(c)?.nome || nomeDaMidia({ url: v.url }), cabecalhos: v.cabecalhos });
   }
-  const arquivos = [...porUrl.values()].slice(0, MAX_TUDO);
+  const tituloDaAula = (await tituloDaAba(tabId)) || 'Vídeo';
+  const itens = [
+    ...[...porUrl.values()],
+    ...mestras.map((v, i) => ({ url: v.url, nome: mestras.length > 1 ? `${tituloDaAula} (${i + 1})` : tituloDaAula, cabecalhos: v.cabecalhos, hls: true })),
+  ].slice(0, MAX_TUDO);
+  if (!itens.length) return estadoTudo(idPedido, { ativo: false, total: 0, erro: 'não achei nenhuma foto, vídeo ou áudio nesta página' });
+  await estadoTudo(idPedido, { total: itens.length });
 
-  const feitos = new Set((await chrome.storage.session.get(JA_TUDO))[JA_TUDO] ?? []);
-  const ja = (url) => feitos.has(url) || feitos.has(caminhoDe(url));
-  const novos = arquivos.filter((a) => !ja(a.url));
-  const hlsNovos = mestras.filter((v) => !ja(v.url));
-  const repetidos = arquivos.length - novos.length + (mestras.length - hlsNovos.length);
-  const total = novos.length + hlsNovos.length;
-  let feitosAgora = 0;
-  let recusados = 0;
-  const lembrar = async (url) => {
-    feitos.add(url).add(caminhoDe(url));
-    await chrome.storage.session.set({ [JA_TUDO]: [...feitos].slice(-3000) });
+  // Quem baixa e monta o .zip é uma aba da extensão: o service worker não cria o
+  // endereço de Blob que o "Salvar como" precisa, e o popup fecha ao perder o foco.
+  const id = crypto.randomUUID();
+  await chrome.storage.session.set({ [`zip:${id}`]: { idPedido, titulo, pagina: aba.url, itens } });
+  const abaZip = await chrome.tabs.create({ url: chrome.runtime.getURL(`src/zip/index.html?id=${id}`), active: false });
+  // Fechou a aba no meio: o popup não fica "juntando" para sempre.
+  const fechou = async (fechada) => {
+    if (fechada !== abaZip.id) return;
+    chrome.tabs.onRemoved.removeListener(fechou);
+    const atual = (await chrome.storage.session.get(`tudo:${idPedido}`))[`tudo:${idPedido}`];
+    if (atual?.ativo) await estadoTudo(idPedido, { ativo: false, erro: 'a aba do .zip foi fechada antes de terminar' });
   };
-  // Um arquivo só não ganha pasta nem número: vai direto para Downloads/Astroflix.
-  const unico = total === 1;
-  if (unico) pasta = PASTA;
-  await estadoTudo(idPedido, { total, repetidos, pasta });
-
-  let ordem = 0;
-  const numero = () => (unico ? '' : `${String(++ordem).padStart(3, '0')} - `);
-
-  // Com o host do app e o yt-dlp, os vídeos e áudios vão por ele (Referer, cookies e
-  // User-Agent da página, o melhor vídeo com o melhor áudio), 2 por vez. As imagens
-  // seguem pelo navegador.
-  const comYtDlp = await temYtDlpNoHost();
-  const pastaRel = pasta === PASTA ? '' : pasta.slice(PASTA.length + 1);
-  const pelaFerramenta = [];
-  if (comYtDlp) {
-    const titulo = (await tituloDaAba(tabId)) || 'Vídeo';
-    for (const v of hlsNovos.splice(0)) pelaFerramenta.push({ v, nome: `${numero()}${titulo}`, lembrar: v.url });
-    for (const a of novos.filter((x) => x.grupo !== 'imagem')) {
-      novos.splice(novos.indexOf(a), 1);
-      pelaFerramenta.push({ v: { url: a.url, pagina: aba.url, cabecalhos: a.cabecalhos ?? [] }, nome: `${numero()}${nomeDaMidia(a) || 'Vídeo'}`, lembrar: a.url });
-    }
-  }
-  const ferramenta = async () => {
-    for (let t = pelaFerramenta.shift(); t; t = pelaFerramenta.shift()) {
-      const r = await baixarComYtDlp(t.v, t.nome, pastaRel);
-      if (r.ok) {
-        feitosAgora++;
-        await lembrar(t.lembrar);
-      } else {
-        recusados++;
-        console.warn('[Astroflix] yt-dlp:', r.erro, t.v.url);
-      }
-      await estadoTudo(idPedido, { feitos: feitosAgora, recusados });
-    }
-  };
-  const pelaFerramentaFeito = Promise.all([ferramenta(), ferramenta()]);
-
-  // Sem o yt-dlp: os vídeos HLS, cada um numa aba da extensão, que escolhe a maior qualidade.
-  for (const v of hlsNovos) {
-    const titulo = `${numero()}${(await tituloDaAba(tabId)) || 'Vídeo'}`;
-    try {
-      await baixarDireto(v, titulo, pasta);
-      await lembrar(v.url);
-      feitosAgora++;
-    } catch {
-      recusados++;
-    }
-    await estadoTudo(idPedido, { feitos: feitosAgora, recusados });
-  }
-
-  // O resto: conferido pelos bytes, 4 por vez, na ordem da página.
-  const fila = novos.map((a) => ({ ...a, n: numero() }));
-  const trabalhador = async () => {
-    for (let a = fila.shift(); a; a = fila.shift()) {
-      // Cookie e Referer da página para a conferência e o download (site que só serve logado ou só para a própria página).
-      await prepararAcesso(a.url, aba.url, a.cabecalhos ?? []);
-      const tipo = await conferir(a.url, a.auth);
-      if (!tipo) recusados++;
-      else if (await baixarConferido(a.url, `${a.n}${nomeDaMidia(a) || tipo.grupo}`, tipo.ext, pasta, a.auth)) {
-        feitosAgora++;
-        await lembrar(a.url);
-      } else recusados++;
-      await estadoTudo(idPedido, { feitos: feitosAgora, recusados });
-    }
-  };
-  await Promise.all(Array.from({ length: SIMULTANEOS_TUDO }, trabalhador));
-  await pelaFerramentaFeito;
-  await estadoTudo(idPedido, { ativo: false, feitos: feitosAgora, recusados, fim: Date.now() });
-  chrome.action.setBadgeText({ tabId, text: feitosAgora ? String(feitosAgora) : '' });
-  chrome.action.setBadgeBackgroundColor({ tabId, color: '#16a34a' });
+  chrome.tabs.onRemoved.addListener(fechou);
 }
 
 // ---------- Salvar um só (o botão sobre o vídeo ou a imagem) ----------
 
 /**
- * Salva a mídia em que a pessoa clicou. Um <video> com src blob: é tocado pelo
- * player em pedaços (HLS/DASH): aí o vídeo é o .m3u8 que a aba pediu, na maior
- * qualidade. O resto é conferido pelos bytes antes, como no baixar tudo.
+ * O clique no botão sobre a mídia: abre o "Salvar como" e a pessoa escolhe a pasta
+ * e o nome (12/2026, a pedido: antes ia sempre para Downloads/Astroflix). Por isso
+ * o vídeo não passa pelo yt-dlp do host (ele só grava em Downloads/Astroflix) e os
+ * outros vídeos da página não entram mais numa fila (cada um abriria um diálogo).
  */
 async function baixarUm(tabId, m) {
+  return limpar(await salvarUm(tabId, m));
+}
+
+// A promessa do fim não passa pela mensagem ao hover.js.
+const limpar = ({ fim: _fim, usado: _usado, ...r }) => r;
+
+/**
+ * Salva uma mídia com o "Salvar como". Um <video> com src blob: é tocado pelo
+ * player em pedaços (HLS/DASH): aí o vídeo é o .m3u8 que a aba pediu (`m.hls`, ou
+ * o último), na maior qualidade, montado numa aba ao lado que pergunta no fim. O
+ * resto é conferido pelos bytes antes, como no .zip.
+ */
+async function salvarUm(tabId, m) {
   const aba = await abaValida(tabId);
-  // Um arquivo só: direto em Downloads/Astroflix, sem pasta da página.
   const pasta = PASTA;
-  const k = `aba:${tabId}`;
+  const k = `aba:${aba.id}`;
   const vistos = ((await chrome.storage.session.get(k))[k] ?? []).filter((v) => v.pagina === aba.url);
   const authDe = (v) => v?.cabecalhos.find((h) => h.nome.toLowerCase() === 'authorization')?.valor ?? null;
+  const ultimaMestra = async () => m.hls ?? (await listasMestras(vistos)).slice(-1)[0];
   let url = m.url;
   let auth = null;
 
-  // Vídeo, com o host do app e o yt-dlp: ele baixa com o Referer e os cookies da
-  // página. Responde já (o botão mostra que começou); o fim aparece no ícone.
-  if (m.grupo === 'video' && (await temYtDlpNoHost())) {
-    const [hls] = (await listasMestras(vistos)).slice(-1);
-    const direto = /^https?:/.test(url ?? '') ? vistos.filter((v) => caminhoDe(v.url) === caminhoDe(url)).pop() ?? { url, pagina: aba.url, cabecalhos: [] } : null;
-    const alvo = direto ?? hls ?? vistos.filter((v) => !/\.(m3u8|mpd)\/?(\?|$)/i.test(v.url)).pop();
-    if (!alvo) return { ok: false, erro: 'O player ainda não pediu o vídeo: dê play e tente de novo.' };
-    const nome = m.nome || (await tituloDaAba(tabId)) || 'Vídeo';
-    void baixarComYtDlp({ ...alvo, pagina: aba.url }, nome, '').then(async (r) => {
-      chrome.action.setBadgeText({ tabId, text: r.ok ? '✓' : '!' });
-      chrome.action.setBadgeBackgroundColor({ tabId, color: r.ok ? '#16a34a' : '#b45309' });
-      if (!r.ok) console.warn('[Astroflix] yt-dlp:', r.erro, alvo.url);
-    });
-    return { ok: true, hls: true, ytdlp: true };
-  }
-
   if (m.grupo === 'video' && (!url || !/^https?:/.test(url))) {
-    const [hls] = (await listasMestras(vistos)).slice(-1);
+    const hls = await ultimaMestra();
     if (hls) {
-      await baixarDireto(hls, m.nome || (await tituloDaAba(tabId)) || 'Vídeo', pasta);
-      return { ok: true, hls: true };
+      const { fim } = await abrirAbaDoHls(hls, m.nome || (await tituloDaAba(tabId)) || 'Vídeo', pasta, true);
+      return { ok: true, hls: true, fim, usado: hls.url };
     }
     const direto = vistos.filter((v) => !/\.(m3u8|mpd)\/?(\?|$)/i.test(v.url)).pop();
     if (!direto) return { ok: false, erro: 'O player ainda não pediu o vídeo: dê play e tente de novo.' };
@@ -869,11 +818,14 @@ async function baixarUm(tabId, m) {
   await prepararAcesso(url, aba.url, visto?.cabecalhos ?? []);
   const tipo = await conferir(url, auth);
   if (!tipo) return { ok: false, erro: 'Não salvei por segurança: o endereço não devolveu uma mídia.' };
-  const ok = await baixarConferido(url, nomeDaMidia({ url, nome: m.nome }) || tipo.grupo, tipo.ext, pasta, auth);
-  if (!ok) return { ok: false, erro: 'O Chrome não aceitou o download.' };
+  const ok = await baixarConferido(url, nomeDaMidia({ url, nome: m.nome }) || tipo.grupo, tipo.ext, pasta, auth, true, {
+    pagina: aba.url ?? null,
+    cabecalhos: visto?.cabecalhos ?? [],
+  });
+  if (!ok) return { ok: false, erro: 'Não foi salvo (cancelado, ou o navegador recusou).' };
   const feitos = (await chrome.storage.session.get(JA_BAIXADOS))[JA_BAIXADOS] ?? [];
   await chrome.storage.session.set({ [JA_BAIXADOS]: [...feitos, url, caminhoDe(url)].slice(-3000) });
-  return { ok: true };
+  return { ok: true, usado: url };
 }
 
 /**

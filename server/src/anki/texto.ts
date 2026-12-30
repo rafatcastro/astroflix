@@ -35,10 +35,6 @@ export function deHtml(html: string): string {
 // nenhuma, para a raiz.
 export const BARALHO_RAIZ = 'Astroflix';
 export const SEM_CATEGORIA = 'Sem categoria';
-/** A estrutura antiga (até a v2.1.25): os cards de lá são movidos para a nova. */
-export const BARALHO_ANTIGO = 'Learnflix::Cursos';
-/** A raiz de quando o app se chamava Learnflix (até a v2.1.28): os cards vêm para Astroflix. */
-export const RAIZ_ANTIGA = 'Learnflix';
 
 /** `::` no nome criaria subbaralhos no Anki. */
 const limpar = (nome: string) => nome.replace(/::/g, ':').replace(/\s+/g, ' ').trim();

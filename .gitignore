@@ -56,3 +56,6 @@ reports/
 # A extensão do Firefox (pnpm --filter extension build:firefox): gerada, e a pasta leva a chave do app.
 extension/dist-firefox/
 extension/astroflix-firefox.zip
+# A do Safari (pnpm --filter extension build:safari): a pasta e o projeto/app do Xcode gerados, com a chave.
+extension/dist-safari/
+extension/safari/
