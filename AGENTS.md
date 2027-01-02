@@ -100,7 +100,7 @@ atualizador a uma release em rascunho, publicada só no fim. Secrets: `GOOGLE_*`
 `TAURI_SIGNING_PRIVATE_KEY` (a chave fica localmente em `.tauri-signing.local.key`, ignorada pelo
 git, sem senha; a pública está no `tauri.conf.json`). A chave foi gerada de novo em 01/2027 (a antiga se perdeu):
 um app instalado antes disso não aceita a atualização e precisa ser reinstalado uma vez. A release nasce em
-rascunho (job `rascunho`), cada runner (`macos-14`, `macos-15-intel`, `windows-latest`) anexa o seu instalador
+rascunho (job `rascunho`), cada runner (`macos-15`, `macos-15-intel`, `windows-latest`) anexa o seu instalador
 e o job `publicar` a solta no fim.
 
 **No macOS, o sidecar precisa dos entitlements de JIT** (`desktop/src-tauri/Entitlements.plist`): o
