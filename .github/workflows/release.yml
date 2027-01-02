@@ -41,10 +41,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSAO: ${{ steps.versao.outputs.versao }}
+        # O id sai da própria resposta: listar as releases logo depois ainda não
+        # trazia o rascunho novo, o id ia vazio e o tauri-action não subia nada.
         run: |
-          gh release create "v$VERSAO" --draft --target "$GITHUB_SHA" --title "Astroflix $VERSAO" \
-            --notes "Baixe o instalador do seu sistema: .dmg (macOS, aarch64 = Apple Silicon, x64 = Intel) ou .exe/.msi (Windows)."
-          echo "id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"v$VERSAO\") | .id")" >> "$GITHUB_OUTPUT"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$VERSAO" -f target_commitish="$GITHUB_SHA" \
+            -f name="Astroflix $VERSAO" -F draft=true \
+            -f body="Baixe o instalador do seu sistema: .dmg (macOS, aarch64 = Apple Silicon, x64 = Intel) ou .exe/.msi (Windows)." \
+            --jq .id)
+          test -n "$id"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
   desktop:
     needs: rascunho
@@ -99,4 +104,13 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "v${{ needs.rascunho.outputs.versao }}" -R "$GITHUB_REPOSITORY" --draft=false --latest
+          ID: ${{ needs.rascunho.outputs.id }}
+        # Sem os instaladores (e o latest.json) a release não sai: em 01/2027 uma
+        # foi publicada vazia porque o upload tinha sido pulado sem erro.
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq '.assets | length')
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq '[.assets[].name] | join(" ")')
+          echo "$n arquivos: $names"
+          case "$names" in *latest.json*) ;; *) echo "falta o latest.json"; exit 1 ;; esac
+          test "$n" -ge 6
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -f make_latest=true --jq .html_url
