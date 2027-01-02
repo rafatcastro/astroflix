@@ -1,0 +1,102 @@
+# Release a cada push na main (e à mão, em Actions → release → Run workflow).
+#
+# O instalador tem de sair de cada sistema: o servidor vira um executável pelo
+# Node SEA, que copia o Node da própria máquina, então o do Windows só nasce num
+# Windows. A release é criada em rascunho antes, cada runner anexa o seu
+# instalador e o latest.json do atualizador é montado pelo tauri-action; ela só é
+# publicada no fim, quando os três terminaram (um atualizador não vê meia release).
+name: release
+
+on:
+  push:
+    branches: [main]
+    # Só documentação não muda o app: não vale uma release.
+    paths-ignore: ['**.md', 'docs/**', 'landing/**']
+  workflow_dispatch:
+
+# Uma release por vez: duas seguidas disputariam o "latest".
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  rascunho:
+    runs-on: ubuntu-latest
+    outputs:
+      versao: ${{ steps.versao.outputs.versao }}
+      id: ${{ steps.criar.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      # major.minor do package.json + o número da execução. O +56 porque o
+      # repositório recomeçou em 12/2026 com o app já na 2.1.56 (build local):
+      # uma 2.1.1 seria "mais velha" que o app instalado e nunca atualizaria.
+      - id: versao
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')")
+          echo "versao=$base.$((56 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - id: criar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSAO: ${{ steps.versao.outputs.versao }}
+        run: |
+          gh release create "v$VERSAO" --draft --target "$GITHUB_SHA" --title "Astroflix $VERSAO" \
+            --notes "Baixe o instalador do seu sistema: .dmg (macOS, aarch64 = Apple Silicon, x64 = Intel) ou .exe/.msi (Windows)."
+          echo "id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"v$VERSAO\") | .id")" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: rascunho
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSAO: ${{ needs.rascunho.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/sincronizar-versao.mjs ${{ env.VERSAO }}
+      # As credenciais que o build embute (bundled.ts); no build local vêm dos *.local.json.
+      - run: pnpm build:servidor
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+      - run: pnpm build:binario
+      - run: node scripts/preparar-sidecar.mjs
+      # --ci: sem a arrumação do .dmg pelo Finder, que num runner não tem permissão de automação.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        with:
+          projectPath: desktop
+          tauriScript: pnpm tauri
+          args: --ci
+          releaseId: ${{ needs.rascunho.outputs.id }}
+          includeUpdaterJson: true
+
+  publicar:
+    needs: [rascunho, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "v${{ needs.rascunho.outputs.versao }}" -R "$GITHUB_REPOSITORY" --draft=false --latest

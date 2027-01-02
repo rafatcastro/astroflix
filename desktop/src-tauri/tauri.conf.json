@@ -48,7 +48,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdBNDEyMERGMjRENDkxMDIKUldRQ2tkUWszeUJCZXQ1T3BDWkI0aGdBc092ZXJ5aUxYR215MWhyUHN3MWV1L0c4VFh3RWIvRk4K",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ0QURBNDk2MEZGOTBBNUYKUldSZkN2a1BscVN0MU9OcmZJNUJSTWttUE9iMFBSTU9jZ2JBM2JhNHVLV1NBMURWTlBTcklCN0oK",
       "endpoints": [
         "https://github.com/rafatcastro/astroflix/releases/latest/download/latest.json"
       ]

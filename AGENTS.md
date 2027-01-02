@@ -91,14 +91,17 @@ cada workspace (`pnpm build:servidor` é o jeito rápido de checar os tipos). O 
 
 O pacote não é publicado no npm (`"private": true`). As releases saem de
 `.github/workflows/release.yml`, disparado por **todo push na `main`** que não seja só de
-documentação (lá o build é `build:servidor` e o Tauri fica com o `tauri-action`); a versão é automática (`major.minor` do `package.json` + `GITHUB_RUN_NUMBER`), então
+documentação (lá o build é `build:servidor` e o Tauri fica com o `tauri-action`); a versão é automática (`major.minor` do `package.json` + 56 + `GITHUB_RUN_NUMBER`: o repositório recomeçou em 12/2026 sem workflow nem releases, com o app já na 2.1.56), então
 ninguém cria tag à mão. Um runner por plataforma gera o sidecar
 (`build:binario` → `scripts/preparar-sidecar.mjs`, que dá o nome com o target triple do Rust), a
 versão é gravada no `package.json`, no `tauri.conf.json` e no `Cargo.toml`
 (`scripts/sincronizar-versao.mjs <versão>`) e o `tauri-action` anexa os instaladores e o `latest.json` do
 atualizador a uma release em rascunho, publicada só no fim. Secrets: `GOOGLE_*`, `TELEGRAM_*`, `SUPABASE_*` e
 `TAURI_SIGNING_PRIVATE_KEY` (a chave fica localmente em `.tauri-signing.local.key`, ignorada pelo
-git; a pública está no `tauri.conf.json`).
+git, sem senha; a pública está no `tauri.conf.json`). A chave foi gerada de novo em 01/2027 (a antiga se perdeu):
+um app instalado antes disso não aceita a atualização e precisa ser reinstalado uma vez. A release nasce em
+rascunho (job `rascunho`), cada runner (`macos-14`, `macos-15-intel`, `windows-latest`) anexa o seu instalador
+e o job `publicar` a solta no fim.
 
 **No macOS, o sidecar precisa dos entitlements de JIT** (`desktop/src-tauri/Entitlements.plist`): o
 Tauri o reassina com Hardened Runtime, e sem `allow-jit` o V8 morre com SIGTRAP antes de imprimir
